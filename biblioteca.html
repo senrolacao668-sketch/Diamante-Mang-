@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diamante Mangá - Biblioteca</title>
+<link rel="stylesheet" href="biblioteca.css">
+</head>
+<body>
+<main>
+ <img class="topo" src="img/cabecalho.jpg" alt="Diamante Mangá e Cristal IA: ouça, leia e traduza">
+ <div class="busca"><span>🔍</span><input id="busca" type="search" placeholder="Digite o que deseja pesquisar..." aria-label="Pesquisar"><button id="mic" aria-label="Pesquisar por voz">🎤</button></div>
+ <div class="cats" id="cats"></div>
+ <section id="destaque"></section>
+ <h2 id="titulo">⭐ Mais Populares<button id="todos">Ver todos ›</button></h2>
+ <div id="lista"></div>
+ <div class="narra"><img src="img/robo.jpg" alt=""><p><b>Narração e Tradução</b>Leia ou ouça no idioma que preferir!</p>
+  <select id="idioma" aria-label="Idioma"><option>Português</option><option>Inglês</option><option>Espanhol</option><option>Japonês</option></select></div>
+</main>
+<p id="aviso" role="status"></p>
+<nav>
+ <button class="on" data-aba="inicio"><i>🏠</i>Início</button>
+ <button data-aba="biblioteca"><i>📚</i>Minha Biblioteca</button>
+ <button data-aba="favoritos"><i>⭐</i>Favoritos</button>
+ <button data-aba="config"><i>⚙️</i>Configurações</button>
+</nav>
+<script src="biblioteca.js"></script>
+</body>
+</html>

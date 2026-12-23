@@ -1,0 +1,97 @@
+const $ = id => document.getElementById(id);
+
+// ===== CONTEÚDOS =====
+// Depois, coloque aqui o endereço da sua API no Render que devolve os PUBLICADOS.
+const API = '';
+// Cada item: {id, titulo, descricao, capa, idioma, categoria, link, destaque}
+let conteudos = [];
+
+// ===== LIGUE AQUI =====
+function aoLer(item) {
+  if (/^https?:\/\//i.test(item.link)) window.open(item.link, '_blank', 'noopener');
+  else avisar('Este conteúdo está sem link.');
+}
+function aoOuvir(item) { avisar('A narração com IA ainda não está ligada.'); }
+function aoMicrofone() { avisar('A pesquisa por voz ainda não está ligada.'); }
+// ======================
+
+const categorias = [['Mangá Anime','📖'],['Filmes','🎬'],['Séries','📺'],['Livros','📚'],['HQs','💥'],['Animes','🎮']];
+let categoria = '', aba = 'inicio', tempo;
+let favoritos = [];
+try { favoritos = JSON.parse(localStorage.getItem('dm-fav')) || []; } catch {}
+
+function avisar(texto) {
+  $('aviso').textContent = texto;
+  clearTimeout(tempo);
+  tempo = setTimeout(() => $('aviso').textContent = '', 2500);
+}
+function el(tag, classe, texto) {
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texto) e.textContent = texto;
+  return e;
+}
+function cartao(item, grande) {
+  const a = el('article', grande ? 'grande' : '');
+  const capa = el('div', 'capa', item && item.capa ? '' : 'Capa');
+  if (item && item.capa) capa.style.backgroundImage = `url("${encodeURI(item.capa)}")`;
+  const info = el('div', 'info');
+  info.append(el('h3', '', item ? item.titulo : 'Em breve'),
+    el('p', '', item ? item.descricao : 'Novo conteúdo vai aparecer aqui.'),
+    el('small', '', item ? `${item.idioma} | ${item.categoria}` : ''));
+  const acoes = el('div', 'acoes');
+  const botao = (classe, texto, acao) => {
+    const b = el('button', classe, texto);
+    b.onclick = () => item ? acao(item) : avisar('Ainda não há conteúdo nesta vaga.');
+    acoes.append(b);
+  };
+  botao('ler', '▶ Ler Agora', aoLer);
+  botao('ouvir', '🎧 Ouvir com IA', aoOuvir);
+  botao('fav', item && favoritos.includes(item.id) ? '★' : '☆', i => {
+    favoritos = favoritos.includes(i.id) ? favoritos.filter(x => x !== i.id) : [...favoritos, i.id];
+    try { localStorage.setItem('dm-fav', JSON.stringify(favoritos)); } catch {}
+    mostrar();
+  });
+  a.append(capa, info, acoes);
+  return a;
+}
+function mostrar() {
+  const busca = $('busca').value.trim().toLowerCase();
+  const filtrados = conteudos.filter(c =>
+    (!categoria || c.categoria === categoria) &&
+    (aba !== 'favoritos' || favoritos.includes(c.id)) &&
+    c.titulo.toLowerCase().includes(busca));
+  const principal = aba === 'inicio' && !busca ? (filtrados.find(c => c.destaque) || filtrados[0]) : null;
+  const resto = filtrados.filter(c => c !== principal);
+  $('destaque').replaceChildren(...(aba === 'inicio' && !busca ? [cartao(principal, true)] : []));
+  $('lista').replaceChildren(...(conteudos.length ? resto.map(c => cartao(c)) : [1,2,3].map(() => cartao(null))));
+  if (conteudos.length && !filtrados.length) $('lista').append(el('article', '', 'Nada encontrado aqui ainda.'));
+}
+
+categorias.forEach(([nome, icone]) => {
+  const b = el('button');
+  b.append(el('i', '', icone), nome);
+  b.onclick = () => {
+    categoria = categoria === nome ? '' : nome;
+    [...$('cats').children].forEach(x => x.classList.toggle('on', x === b && !!categoria));
+    mostrar();
+  };
+  $('cats').append(b);
+});
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  if (b.dataset.aba === 'biblioteca' || b.dataset.aba === 'config') return avisar('Essa área ainda vai ser criada.');
+  aba = b.dataset.aba;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  $('titulo').firstChild.textContent = aba === 'favoritos' ? '⭐ Favoritos' : '⭐ Mais Populares';
+  mostrar();
+});
+$('todos').onclick = () => {
+  categoria = ''; $('busca').value = '';
+  [...$('cats').children].forEach(x => x.classList.remove('on'));
+  mostrar();
+};
+$('busca').oninput = mostrar;
+$('mic').onclick = aoMicrofone;
+mostrar();
+if (API) fetch(API).then(r => r.ok ? r.json() : Promise.reject()).then(d => { conteudos = d; mostrar(); })
+  .catch(() => avisar('Não foi possível carregar os conteúdos.'));

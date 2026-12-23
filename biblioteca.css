@@ -1,0 +1,42 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#060a2a;color:#fff;font-family:Roboto,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding-bottom:84px}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:active{transform:scale(.96)}
+.topo{display:block;width:100%}
+.busca{display:flex;align-items:center;gap:8px;margin:6px 8px;padding-left:12px;height:48px;border:2px solid #1e78ff;border-radius:30px;background:#0a1446;box-shadow:0 0 10px #1e78ff}
+.busca input{flex:1;min-width:0;background:none;border:0;outline:0;font-style:italic}
+#mic{width:44px;height:44px;border-radius:50%;border:2px solid #4fbfff;background:#1240b0}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:6px 8px;scrollbar-width:none}
+.cats button{flex:0 0 68px;min-height:70px;font-size:.75rem;font-weight:700;border:2px solid #1e78ff;border-radius:14px;background:#0a1446}
+.cats i,nav i{display:block;font-style:normal;font-size:1.5rem}
+.cats .on,nav .on{border-color:#ffc21a;background:#3a2200;box-shadow:0 0 10px #ffb000}
+article{display:flex;gap:8px;margin:6px 8px;padding:6px;border:2px solid #1e78ff;border-radius:14px;background:#0a1240;box-shadow:0 0 8px #1e78ff66}
+.capa{flex:0 0 27%;min-height:104px;border:1px dashed #5a78d0;border-radius:10px;background:#101b55 center/cover;display:grid;place-items:center;color:#8fa4e8;font-size:.75rem}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+h3{font-size:1rem;font-style:italic}
+.info p{font-size:.75rem;margin:3px 0;color:#d5ddff}
+.info small{display:block;font-size:.7rem;color:#7fd4ff}
+.acoes{flex:0 0 108px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.acoes button{min-height:40px;border-radius:22px;font-size:.78rem;font-weight:700;border:2px solid #c45cff;background:#6414c4}
+.acoes .ouvir{border-color:#2f8cff;background:#0a1c66}
+.acoes .fav{min-height:0;border:0;background:none;font-size:1.3rem;color:#ffd21a}
+article.grande{flex-wrap:wrap;border-color:#a44cff;box-shadow:0 0 14px #a44cff}
+.grande .capa{flex-basis:40%;min-height:170px}
+.grande h3{font-size:1.4rem}
+.grande .acoes{flex:1 0 100%;flex-direction:row}
+.grande .acoes button{flex:1}
+.grande .acoes .ler{border-color:#ffe680;background:#ffb800;color:#161028}
+.grande .acoes .fav{flex:0 0 36px}
+h2{display:flex;justify-content:space-between;align-items:center;margin:10px 8px 0;padding:6px 10px;font-size:1rem;border-bottom:2px solid #a44cff}
+h2 button{background:none;border:0;font-size:.8rem;padding:6px}
+.narra{display:flex;align-items:center;gap:8px;margin:8px;padding:6px;border:2px solid #1e78ff;border-radius:14px;background:#0a1240}
+.narra img{width:64px;border-radius:10px}
+.narra p{flex:1;font-size:.72rem;font-style:italic}
+.narra b{display:block;font-size:.85rem}
+select{background:#0a1c66;border:2px solid #2f8cff;border-radius:20px;padding:8px 4px;font-size:.8rem}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:5px;background:#050822}
+nav button{border:2px solid #1e50c0;border-radius:14px;background:#0a1240;font-size:.7rem;min-height:62px}
+#aviso{position:fixed;bottom:80px;left:16px;right:16px;max-width:440px;margin:auto;text-align:center;background:#161f66;border:1px solid #ffd54a;border-radius:12px;padding:10px}
+#aviso:empty{display:none}
