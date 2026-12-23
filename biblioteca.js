@@ -164,6 +164,17 @@ function cartao(item, grande) {
     try { localStorage.setItem('dm-fav', JSON.stringify(favoritos)); } catch {}
     mostrar();
   });
+  if (aba === 'biblioteca' && item) {
+    const tirar = el('button', 'fav', '🗑️ Tirar');
+    tirar.onclick = () => {
+      favoritos = favoritos.filter(x => x !== item.id);
+      try { localStorage.setItem('dm-fav', JSON.stringify(favoritos));
+        const pr = JSON.parse(localStorage.getItem('dm-progresso')) || {};
+        delete pr[item.id]; localStorage.setItem('dm-progresso', JSON.stringify(pr)); } catch {}
+      avisar('Tirado da sua biblioteca.'); mostrar();
+    };
+    acoes.append(tirar);
+  }
   a.append(capa, info, acoes);
   return a;
 }
