@@ -1,10 +1,24 @@
-DIAMANTE MANGÁ - TELA DE LOGIN
-1. No celular, abra o app de arquivos e extraia o ZIP.
-2. Abra o index.html no Chrome. Mantenha a pasta "img" junto dele.
-3. Para ligar os botões, edite o arquivo botoes.js (parte "LIGUE OS BOTÕES AQUI").
+DIAMANTE MANGÁ - SERVIDOR
 
-TELA 2 (BIBLIOTECA): abra o biblioteca.html.
-As vagas se preenchem quando você colocar o endereço da sua API em "const API" no biblioteca.js.
+1) GITHUB
+Envie todos os arquivos para a raiz do repositório, substituindo os antigos. A pasta img continua igual.
 
-TELA 3 (ADMINISTRADOR): abra o admin.html.
-ATENÇÃO: está em modo de teste, sem senha. Não publique na internet antes de proteger no servidor.
+2) RENDER
+New > Web Service > escolha o repositório > plano Free.
+Build Command:  npm install
+Start Command:  npm start
+
+3) VARIÁVEIS (Environment)
+MONGODB_URI     = sua connection string do Atlas (com a senha do banco)
+ADMIN_SENHA     = a senha do administrador (escolha uma nova e forte)
+SESSION_SECRET  = um texto aleatório longo (40 ou mais caracteres)
+
+4) TESTE, NESTA ORDEM
+a. Abra seu-site.onrender.com/admin e entre com a senha.
+b. Na tela inicial, preencha e-mail e senha (mínimo 6) e toque em Criar minha conta.
+c. No admin, toque em Atualizar e depois em Liberar.
+d. Entre com esse e-mail e senha.
+e. No admin, publique um conteúdo com capa e veja na biblioteca.
+f. Edite e exclua esse conteúdo.
+
+Obs.: os testes salvos só no aparelho (versão antiga) não são transferidos.

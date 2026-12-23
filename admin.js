@@ -1,10 +1,14 @@
 const $ = id => document.getElementById(id);
-// MODO DE TESTE: salva só neste aparelho. Depois troque ler/salvar pela sua API (Render + MongoDB).
-const ler = chave => { try { return JSON.parse(localStorage.getItem(chave)) || []; } catch { return []; } };
-const salvar = (chave, v) => {
-  try { localStorage.setItem(chave, JSON.stringify(v)); return true; }
-  catch { avisar('Não consegui salvar neste aparelho.'); return false; }
-};
+async function api(rota, metodo = 'GET', dados) {
+  try {
+    const r = await fetch(rota, { method: metodo, headers: { 'Content-Type': 'application/json' }, body: dados && JSON.stringify(dados) });
+    if (r.status === 401) return location.reload();
+    const d = await r.json();
+    if (r.ok) return d;
+    avisar(d.erro);
+  } catch { avisar('Não consegui falar com o servidor.'); }
+}
+const CONTEUDOS = '/api/admin/conteudos';
 let capa = '', editando = null, tempo;
 
 function avisar(t) {
@@ -22,13 +26,13 @@ function mostrarCapa() {
   $('previa').style.backgroundImage = capa ? `url("${capa}")` : '';
   $('previa').firstChild.textContent = capa ? '' : '🖼️ Toque para selecionar uma capa';
 }
-function guardar(status) {
+async function guardar(status) {
   const link = $('link').value.trim(), titulo = $('titulo').value.trim();
   if (!/^https?:\/\/\S+$/i.test(link)) return avisar('Cole um link que comece com http.');
   if (status === 'Publicado' && !titulo) return avisar('Escreva o título antes de publicar.');
-  const item = { id: editando || Date.now(), link, titulo: titulo || 'Sem título', descricao: $('descricao').value.trim(),
+  const item = { link, titulo, descricao: $('descricao').value.trim(),
     capa, categoria: $('categoria').value, idioma: $('idioma').value, status };
-  if (!salvar('dm-conteudos', [item, ...ler('dm-conteudos').filter(c => c.id !== item.id)])) return;
+  if (!await api(editando ? `${CONTEUDOS}/${editando}` : CONTEUDOS, editando ? 'PUT' : 'POST', item)) return;
   ['link','titulo','descricao','capa'].forEach(i => $(i).value = '');
   capa = ''; editando = null; mostrarCapa(); mostrar();
   avisar(status === 'Publicado' ? 'Publicado na aba do usuário.' : 'Enviado. Falta você confirmar na lista.');
@@ -39,8 +43,9 @@ function linha(caixa, filhos, botoes) {
   d.append(...filhos, b);
   caixa.append(d);
 }
-function mostrar() {
-  const conteudos = ler('dm-conteudos'), pedidos = ler('dm-pedidos');
+async function mostrar() {
+  const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
+  if (!conteudos || !pedidos) return;
   $('lista').replaceChildren();
   $('pedidos').replaceChildren();
   if (!conteudos.length) $('lista').append(el('p', 'item', 'Nenhum conteúdo adicionado.'));
@@ -53,15 +58,15 @@ function mostrar() {
         ['link','titulo','descricao','categoria','idioma'].forEach(i => $(i).value = c[i]);
         mostrarCapa(); scrollTo(0, 0);
       }],
-      ['Excluir', 'nao', () => { if (confirm('Apagar este conteúdo?')) { salvar('dm-conteudos', ler('dm-conteudos').filter(x => x.id !== c.id)); mostrar(); } }]];
-    if (c.status !== 'Publicado') botoes.unshift(['Confirmar', 'sim', () => {
-      salvar('dm-conteudos', ler('dm-conteudos').map(x => x.id === c.id ? { ...x, status: 'Publicado' } : x)); mostrar();
+      ['Excluir', 'nao', async () => { if (confirm('Apagar este conteúdo?')) { await api(`${CONTEUDOS}/${c.id}`, 'DELETE'); mostrar(); } }]];
+    if (c.status !== 'Publicado') botoes.unshift(['Confirmar', 'sim', async () => {
+      await api(`${CONTEUDOS}/${c.id}`, 'PUT', { ...c, status: 'Publicado' }); mostrar();
     }]);
     linha($('lista'), [img, el('b', '', c.titulo), el('p', '', c.descricao), el('p', '', `${c.idioma} | ${c.categoria} | ${c.status}`)], botoes);
   });
   // Cada pedido: {email, status}. O cadastro (servidor) é que vai criar esses pedidos.
   pedidos.forEach(p => {
-    const decidir = status => () => { salvar('dm-pedidos', ler('dm-pedidos').map(x => x.email === p.email ? { ...x, status } : x)); mostrar(); };
+    const decidir = status => async () => { await api('/api/pedidos/' + encodeURIComponent(p.email), 'PATCH', { status }); mostrar(); };
     linha($('pedidos'), [el('b', '', p.email), el('p', '', p.status || 'Aguardando')],
       [['Liberar', 'sim', decidir('Liberado')], ['Rejeitar', 'nao', decidir('Rejeitado')]]);
   });

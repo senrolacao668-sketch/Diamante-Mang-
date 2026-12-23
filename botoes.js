@@ -1,13 +1,21 @@
 const $ = id => document.getElementById(id);
 
 // ===== LIGUE OS BOTÕES AQUI =====
+async function enviar(rota, email, senha, sucesso) {
+  $('aviso').textContent = 'Aguarde...';
+  try {
+    const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, senha }) });
+    const d = await r.json();
+    if (r.ok) sucesso(); else $('aviso').textContent = d.erro;
+  } catch { $('aviso').textContent = 'Sem conexão. Tente de novo.'; }
+}
 function aoEntrar(email, senha) {
-  // coloque aqui o login de verdade (ex.: Firebase ou Supabase)
-  $('aviso').textContent = 'Tela pronta! O login ainda não está ligado.';
+  enviar('/api/entrar', email, senha, () => location.href = '/biblioteca.html');
 }
 function aoCriarConta() {
-  // coloque aqui a abertura do cadastro (ex.: location.href = 'cadastro.html')
-  $('aviso').textContent = 'O cadastro ainda não está ligado.';
+  const email = $('email').value.trim(), senha = $('senha').value;
+  if (!email || !senha) return $('aviso').textContent = 'Preencha e-mail e senha e toque em Criar minha conta.';
+  enviar('/api/cadastro', email, senha, () => $('aviso').textContent = 'Pedido enviado! Aguarde a aprovação.');
 }
 // ================================
 

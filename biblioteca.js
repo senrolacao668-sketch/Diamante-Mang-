@@ -1,12 +1,9 @@
 const $ = id => document.getElementById(id);
 
 // ===== CONTEÚDOS =====
-// Depois, coloque aqui o endereço da sua API no Render que devolve os PUBLICADOS.
-const API = '';
+const API = '/api/conteudos';
 // Cada item: {id, titulo, descricao, capa, idioma, categoria, link, destaque}
 let conteudos = [];
-// Modo de teste: mostra o que foi publicado no admin.html neste aparelho.
-try { conteudos = (JSON.parse(localStorage.getItem('dm-conteudos')) || []).filter(c => c.status === 'Publicado'); } catch {}
 
 // ===== LIGUE AQUI =====
 function aoLer(item) {
@@ -95,5 +92,8 @@ $('todos').onclick = () => {
 $('busca').oninput = mostrar;
 $('mic').onclick = aoMicrofone;
 mostrar();
-if (API) fetch(API).then(r => r.ok ? r.json() : Promise.reject()).then(d => { conteudos = d; mostrar(); })
+fetch(API).then(r => {
+  if (r.status === 401) location.href = '/';
+  return r.ok ? r.json() : Promise.reject();
+}).then(d => { conteudos = d; mostrar(); })
   .catch(() => avisar('Não foi possível carregar os conteúdos.'));
