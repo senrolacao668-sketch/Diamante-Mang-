@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diamante Mangá - Administrador</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<main>
+ <img class="topo" src="img/admin.jpg" alt="Diamante Mangá, painel administrativo">
+ <section class="dourado">
+  <label for="link">🔗 Link do conteúdo (livro, mangá etc.)</label>
+  <input id="link" type="url" placeholder="Cole o link aqui...">
+  <button id="enviar" class="ouro">Enviar</button>
+ </section>
+ <section>
+  <h2>➕ Adicionar Novo Conteúdo</h2>
+  <label for="titulo">Título do Mangá / Livro</label><input id="titulo" placeholder="Digite o título aqui...">
+  <label for="descricao">Descrição</label><textarea id="descricao" rows="2" placeholder="Conte uma breve descrição..."></textarea>
+  <label class="capa" id="previa">🖼️ Toque para selecionar uma capa<input id="capa" type="file" accept="image/*" hidden></label>
+  <label for="categoria">Categoria / Tema</label>
+  <select id="categoria"><option>Mangá Anime</option><option>Livros</option><option>HQs</option><option>Animes</option><option>Filmes</option><option>Séries</option></select>
+  <label for="idioma">Idioma</label>
+  <select id="idioma"><option>Português</option><option>Inglês</option><option>Espanhol</option><option>Japonês</option></select>
+  <button id="publicar" class="ouro">✈️ Enviar para o Catálogo<small>Liberar para a Aba do Usuário</small></button>
+ </section>
+ <section>
+  <h2>👤 Aprovação de usuários</h2>
+  <div id="pedidos"></div>
+ </section>
+ <section>
+  <h2>📚 Conteúdos já adicionados</h2>
+  <button id="atualizar">🔄 Atualizar</button>
+  <div id="lista"></div>
+ </section>
+</main>
+<p id="aviso" role="status"></p>
+<script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#060a2a;color:#fff;font-family:Roboto,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding-bottom:20px}
+.topo{display:block;width:100%}
+section{margin:10px 8px;padding:12px;border:2px solid #1e78ff;border-radius:16px;background:#0a1240;box-shadow:0 0 10px #1e78ff88}
+.dourado{border-color:#ffc21a;box-shadow:0 0 12px #ffb000}
+h2{font-size:1.05rem;font-style:italic;margin-bottom:8px}
+label{display:block;font-weight:700;font-size:.85rem;margin:8px 0 4px}
+input,textarea,select,button{font:inherit;color:#fff}
+input,textarea,select{width:100%;background:#0c1754;border:2px solid #2f6cff;border-radius:12px;padding:11px}
+button{cursor:pointer;min-height:44px;border-radius:22px;border:2px solid #2f8cff;background:#0a1c66;font-weight:700;padding:6px 14px}
+button:active{transform:scale(.97)}
+.ouro{width:100%;margin-top:10px;background:linear-gradient(#ffd93b,#ff9d00);border-color:#ffe680;color:#161028;font-size:1.1rem}
+.ouro small{display:block;font-size:.75rem}
+.capa{display:grid;place-items:center;text-align:center;min-height:120px;border:2px dashed #6f8cff;border-radius:12px;background:center/contain no-repeat;cursor:pointer}
+.item{margin-top:8px;padding:10px;border:1px solid #2f6cff;border-radius:12px;overflow-wrap:anywhere;font-size:.85rem}
+.item img{float:left;width:54px;height:72px;object-fit:cover;border-radius:6px;margin-right:8px}
+.item .botoes{clear:both;display:flex;gap:6px;padding-top:8px}
+.item .botoes button{flex:1;padding:4px}
+button.sim{background:#0d7a35;border-color:#35e071}
+button.nao{background:#8a1230;border-color:#ff4d6d}
+#aviso{position:fixed;bottom:16px;left:16px;right:16px;max-width:440px;margin:auto;text-align:center;background:#161f66;border:1px solid #ffd54a;border-radius:12px;padding:10px}
+#aviso:empty{display:none}

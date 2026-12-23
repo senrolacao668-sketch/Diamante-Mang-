@@ -5,3 +5,6 @@ DIAMANTE MANGÁ - TELA DE LOGIN
 
 TELA 2 (BIBLIOTECA): abra o biblioteca.html.
 As vagas se preenchem quando você colocar o endereço da sua API em "const API" no biblioteca.js.
+
+TELA 3 (ADMINISTRADOR): abra o admin.html.
+ATENÇÃO: está em modo de teste, sem senha. Não publique na internet antes de proteger no servidor.

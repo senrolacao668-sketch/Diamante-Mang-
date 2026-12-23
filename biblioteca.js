@@ -5,6 +5,8 @@ const $ = id => document.getElementById(id);
 const API = '';
 // Cada item: {id, titulo, descricao, capa, idioma, categoria, link, destaque}
 let conteudos = [];
+// Modo de teste: mostra o que foi publicado no admin.html neste aparelho.
+try { conteudos = (JSON.parse(localStorage.getItem('dm-conteudos')) || []).filter(c => c.status === 'Publicado'); } catch {}
 
 // ===== LIGUE AQUI =====
 function aoLer(item) {
@@ -34,7 +36,7 @@ function el(tag, classe, texto) {
 function cartao(item, grande) {
   const a = el('article', grande ? 'grande' : '');
   const capa = el('div', 'capa', item && item.capa ? '' : 'Capa');
-  if (item && item.capa) capa.style.backgroundImage = `url("${encodeURI(item.capa)}")`;
+  if (item && item.capa) capa.style.backgroundImage = `url("${item.capa.startsWith('data:') ? item.capa : encodeURI(item.capa)}")`;
   const info = el('div', 'info');
   info.append(el('h3', '', item ? item.titulo : 'Em breve'),
     el('p', '', item ? item.descricao : 'Novo conteúdo vai aparecer aqui.'),
