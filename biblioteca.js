@@ -107,6 +107,7 @@ async function abrirConteudo(item, filho, voltarPara) {
 function mostrarCapitulos(item, titulo, itens, voltarPara) {
   const area = moldura(titulo, voltarPara);
   if (!itens.length) return area.textContent = 'Pasta vazia.';
+  if (itens.length === 1) return abrirConteudo(item, itens[0], voltarPara); // um só: abre direto
   const voltarAqui = () => mostrarCapitulos(item, titulo, itens, voltarPara);
   itens.forEach(filho => {
     const b = botaoLeitor(filho.nome, () => abrirConteudo(item, filho, voltarAqui));
