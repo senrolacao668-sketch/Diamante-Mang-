@@ -174,6 +174,61 @@ app.get('/api/epub/:id', soLiberado, async (req, res) => {
   } finally { baixando--; }
 });
 
+// ===== ROBÔ DA CAPA: cola o link, ele puxa título, descrição e capa =====
+const limparTitulo = nome => String(nome || '')
+  .replace(/\.(pdf|epub|mobi|cbz|cbr|txt|mp4|mkv)$/i, '')
+  .replace(/\([^)]*(z-library|1lib|z-lib)[^)]*\)/gi, '')
+  .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+async function buscarLivro(titulo) {
+  const r = await fetch('https://openlibrary.org/search.json?limit=5&fields=title,author_name,cover_i,first_publish_year,key&title=' + encodeURIComponent(titulo),
+    { headers: { 'User-Agent': 'DiamanteManga/1.0' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return null;
+  const d = (await r.json()).docs?.find(x => x.cover_i) || (await Promise.resolve(null));
+  if (!d) return null;
+  let descricao = [d.author_name?.[0], d.first_publish_year].filter(Boolean).join(' • ');
+  try {
+    const w = await fetch('https://openlibrary.org' + d.key + '.json', { signal: AbortSignal.timeout(15000) });
+    const obra = w.ok && await w.json();
+    const texto = typeof obra?.description === 'string' ? obra.description : obra?.description?.value;
+    if (texto) descricao = texto.slice(0, 600);
+  } catch {}
+  return { titulo: d.title, descricao, capaUrl: `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`, fonte: 'Open Library' };
+}
+async function buscarManga(titulo) {
+  const r = await fetch('https://api.mangadex.org/manga?limit=5&includes[]=cover_art&title=' + encodeURIComponent(titulo),
+    { headers: { 'User-Agent': 'DiamanteManga/1.0' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return null;
+  const lista = (await r.json()).data || [];
+  const m = lista.find(x => Object.values(x.attributes.title).some(t => t.toLowerCase() === titulo.toLowerCase())) || lista[0];
+  if (!m) return null;
+  const capaArt = m.relationships.find(x => x.type === 'cover_art');
+  const nome = m.attributes.title.en || Object.values(m.attributes.title)[0];
+  return { titulo: nome, descricao: (m.attributes.description.en || '').slice(0, 600),
+    capaUrl: capaArt ? `https://uploads.mangadex.org/covers/${m.id}/${capaArt.attributes.fileName}.256.jpg` : '', fonte: 'MangaDex' };
+}
+app.post('/api/admin/puxar', soAdmin, async (req, res) => {
+  const link = String(req.body?.link || ''), categoria = String(req.body?.categoria || '');
+  const arquivo = idDrive(link);
+  if (!arquivo || !CHAVE) return res.status(400).json({ erro: 'Cole um link do Google Drive primeiro.' });
+  const f = await metadados(arquivo);
+  if (!f) return res.status(404).json({ erro: 'Não consegui ler esse link. Confira se está como "Qualquer pessoa com o link".' });
+  const titulo = limparTitulo(f.name);
+  const ehManga = /mang|hq|anime/i.test(categoria);
+  const achado = (ehManga ? await buscarManga(titulo).catch(() => null) : null)
+    || await buscarLivro(titulo).catch(() => null)
+    || (!ehManga ? await buscarManga(titulo).catch(() => null) : null);
+  if (!achado) return res.json({ titulo, descricao: '', capa: '', fonte: 'nome do arquivo' });
+  let capa = '';
+  if (achado.capaUrl) {
+    try {
+      const img = await fetch(achado.capaUrl, { signal: AbortSignal.timeout(20000) });
+      const bytes = Buffer.from(await img.arrayBuffer());
+      if (img.ok && bytes.length < 1500000) capa = 'data:image/jpeg;base64,' + bytes.toString('base64');
+    } catch {}
+  }
+  res.json({ titulo: achado.titulo || titulo, descricao: achado.descricao || '', capa, fonte: achado.fonte });
+});
+
 new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
   conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios');

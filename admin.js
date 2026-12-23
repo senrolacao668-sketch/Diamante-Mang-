@@ -86,6 +86,24 @@ $('capa').onchange = e => {
   };
   img.src = URL.createObjectURL(arquivo);
 };
+// Robô da capa: cola o link, aperta e ele preenche título, descrição e capa
+const puxar = document.createElement('button');
+puxar.textContent = '🔎 Puxar capa e descrição';
+puxar.className = 'ouro';
+puxar.onclick = async () => {
+  const link = $('link').value.trim();
+  if (!link) return avisar('Cole o link primeiro.');
+  puxar.disabled = true; puxar.textContent = '🔎 Buscando...';
+  const d = await api('/api/admin/puxar', 'POST', { link, categoria: $('categoria').value });
+  puxar.disabled = false; puxar.textContent = '🔎 Puxar capa e descrição';
+  if (!d) return;
+  if (d.titulo) $('titulo').value = d.titulo;
+  if (d.descricao) $('descricao').value = d.descricao;
+  if (d.capa) { capa = d.capa; mostrarCapa(); }
+  avisar(d.capa ? `Capa e descrição puxadas (${d.fonte}). Confira e publique.` : 'Achei o título, mas sem capa. Confira os campos.');
+};
+$('enviar').after(puxar);
+
 mostrar();
 
 // Volta para a biblioteca sem digitar endereço
