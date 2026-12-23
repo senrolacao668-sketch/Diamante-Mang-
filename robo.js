@@ -223,7 +223,7 @@ async function analisar({ link, textoColado = '', atual = {} }) {
 
   let vencedor = escolher(candidatos, tituloPista, anoPista);
   if (vencedor && !vencedor.capaUrl) {
-    const comCapa = candidatos.find(c => c.capaUrl && (parecido(c.titulo, tituloPista) >= 0.4 || (c.autor && vencedor.autor && norm(c.autor) === norm(vencedor.autor))));
+    const comCapa = candidatos.find(c => c.capaUrl && (parecido(c.titulo, tituloPista) >= 0.4 || (c.autor && norm(textoColado).includes(norm(c.autor)))));
     if (comCapa) vencedor = { ...vencedor, capaUrl: comCapa.capaUrl };
   }
   if (!vencedor && tituloPista)
