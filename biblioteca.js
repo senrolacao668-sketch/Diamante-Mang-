@@ -184,36 +184,17 @@ async function textoDoEpub(item) {
   }
   return texto.replace(/\s+/g, ' ').trim();
 }
+let ouvindoItem = null;
 async function aoOuvir(item) {
+  if (ouvindoItem === item.id) { Narracao.pausar(); ouvindoItem = null;
+    return avisar('Narração pausada. Aperta Ouvir com IA de novo para continuar do começo.'); }
   avisar('Preparando a narração...');
   let texto = null;
   try { texto = await textoDoEpub(item); } catch {}
   if (!texto) return avisar('Por enquanto a narração é nos livros EPUB. PDF chega na próxima frente.');
-  const fundo = el('div');
-  fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;display:flex;align-items:center;justify-content:center;padding:18px';
-  const caixa = el('div');
-  caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:420px;color:#fff;text-align:center';
-  caixa.append(el('h2', '', '🎧 ' + item.titulo));
-  const sel = el('select');
-  [['pt-BR-FranciscaNeural','Francisca (Brasil)'],['pt-BR-AntonioNeural','Antonio (Brasil)'],
-   ['pt-PT-RaquelNeural','Raquel (Portugal)'],['pt-PT-DuarteNeural','Duarte (Portugal)']]
-   .forEach(([v,n]) => { const o = el('option','',n); o.value = v; sel.append(o); });
-  sel.value = Narracao.vozAtual();
-  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;margin:10px 0';
-  sel.onchange = () => Narracao.definirVoz(sel.value);
-  caixa.append(sel);
-  const linha = el('div'); linha.style.cssText = 'display:flex;gap:8px';
-  const btn = (t, fn) => { const b = el('button','',t);
-    b.style.cssText = 'flex:1;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
-    b.onclick = fn; linha.append(b); };
-  btn('▶ Ouvir', () => Narracao.ouvir(texto));
-  btn('⏸ Pausar', () => Narracao.pausar());
-  btn('⏵ Continuar', () => Narracao.continuar());
-  caixa.append(linha);
-  const fechar = el('button','','Fechar');
-  fechar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px';
-  fechar.onclick = () => { Narracao.parar(); fundo.remove(); };
-  caixa.append(fechar); fundo.append(caixa); document.body.append(fundo);
+  ouvindoItem = item.id;
+  avisar('🎧 Narrando: ' + item.titulo);
+  Narracao.ouvir(texto);
 }
 
 function aoMicrofone() { avisar('A pesquisa por voz ainda não está ligada.'); }
@@ -304,23 +285,57 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   mostrar();
 });
 function abrirConfig() {
-  const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.92);z-index:60;display:flex;align-items:center;justify-content:center;padding:18px';
-  const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:420px;color:#fff';
+  const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;overflow:auto;padding:18px';
+  const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:440px;margin:auto;color:#fff';
   caixa.append(el('h2', '', '⚙️ Configurações'));
-  const rot = el('p', '', 'Idioma da narração e tradução:'); caixa.append(rot);
+  caixa.append(el('p', '', 'Idioma da narração e tradução:'));
   const sel = el('select');
   ['Português','Inglês','Espanhol','Japonês'].forEach(i => { const o = el('option', '', i); o.value = i; sel.append(o); });
   sel.value = localStorage.getItem('dm-idioma') || 'Português';
-  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px';
-  sel.onchange = () => { localStorage.setItem('dm-idioma', sel.value); const n = document.querySelector('#narrar select, select'); if (n) n.value = sel.value; avisar('Idioma salvo: ' + sel.value); };
+  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;color:#111';
+  sel.onchange = () => { localStorage.setItem('dm-idioma', sel.value); avisar('Idioma salvo: ' + sel.value); };
   caixa.append(sel);
+  caixa.append(el('p', '', '🎙️ Voz do narrador — aperta o play para ouvir e escolhe a sua:'));
+  const vozes = [
+    ['pt-BR-FranciscaNeural', 'Francisca', 'Português do Brasil (BR)'],
+    ['pt-BR-AntonioNeural', 'Antonio', 'Português do Brasil (BR)'],
+    ['pt-PT-RaquelNeural', 'Raquel', 'Português de Portugal (PT)'],
+    ['pt-PT-DuarteNeural', 'Duarte', 'Português de Portugal (PT)'],
+  ];
+  vozes.forEach(([id, nome, origem]) => {
+    const linha = el('div');
+    linha.style.cssText = 'display:flex;align-items:center;gap:10px;background:#101c55;border-radius:14px;padding:12px;margin:8px 0';
+    const play = el('button', '', '▶');
+    play.style.cssText = 'width:48px;height:48px;border-radius:50%;border:0;background:#f5b301;font-size:20px;color:#111;flex:none';
+    play.onclick = async () => {
+      play.textContent = '…';
+      try {
+        const r = await fetch('/api/narracao', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ texto: 'Olá! Eu sou ' + nome + ', e essa aqui é a minha voz. Vou narrar seus livros no Diamante Mangá.', voz: id }) });
+        const url = URL.createObjectURL(await r.blob());
+        const a = new Audio(url); a.onended = () => URL.revokeObjectURL(url);
+        await a.play();
+      } catch { avisar('A voz não respondeu, tenta de novo.'); }
+      play.textContent = '▶';
+    };
+    const info = el('div'); info.style.flex = '1';
+    info.append(el('strong', '', nome), el('div', '', origem));
+    const escolher = el('button', '', Narracao.vozAtual() === id ? '✅ Escolhida' : 'Escolher');
+    escolher.style.cssText = 'padding:10px 14px;border-radius:12px;border:0;background:#7b2ff7;color:#fff;font-size:15px;flex:none';
+    escolher.onclick = () => { Narracao.definirVoz(id);
+      avisar('Voz escolhida: ' + nome + ' — ' + origem);
+      fundo.remove(); abrirConfig(); };
+    linha.append(play, info, escolher);
+    caixa.append(linha);
+  });
   const sair = el('button', '', '🚪 Sair da conta');
-  sair.style.cssText = 'width:100%;margin-top:16px;padding:14px;border-radius:12px;background:#c2183f;color:#fff;font-size:16px;border:0';
+  sair.style.cssText = 'width:100%;margin-top:14px;padding:14px;border-radius:12px;background:#c2183f;color:#fff;font-size:16px;border:0';
   sair.onclick = async () => { await fetch('/api/sair', { method: 'POST' }); location.href = '/'; };
-  const fechar = el('button', '', 'Fechar');
-  fechar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px';
-  fechar.onclick = () => fundo.remove();
-  caixa.append(sair, fechar); fundo.append(caixa); document.body.append(fundo);
+  const voltar = el('button', '', '⬅ Voltar para a biblioteca');
+  voltar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
+  voltar.onclick = () => fundo.remove();
+  caixa.append(sair, voltar); fundo.append(caixa); document.body.append(fundo);
 }
 $('todos').onclick = () => {
   categoria = ''; $('busca').value = '';
