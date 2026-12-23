@@ -25,6 +25,7 @@ function botaoLeitor(texto, acao) {
   return b;
 }
 function fecharLeitor() {
+  Narracao.parar();
   if (livro) { livro.destroy(); livro = null; }
   if (leitorEl) { leitorEl.remove(); leitorEl = null; }
   document.body.style.overflow = '';
@@ -124,80 +125,134 @@ function aoLer(item) {
 }
 // ===== fim do leitor =====
 
-// ===== narração (pacote da Turquesa: Edge TTS, sem chave) =====
+// ===== narração: abre o livro e marca o trecho que está sendo lido =====
 const Narracao = (() => {
-  let pedacos = [], indice = 0, tocando = false, audio = null, urlAtual = null;
-  let voz = localStorage.getItem('vozNarracao') || 'pt-BR-FranciscaNeural';
-  function fatiar(texto) {
-    const limpo = String(texto || '').replace(/\s+/g, ' ').trim();
-    const frases = limpo.match(/[^.!?…]+[.!?…]+["”']?\s*|[^.!?…]+$/g) || [];
-    const partes = []; let atual = '';
-    for (const f of frases) {
-      if ((atual + f).length > 900 && atual) { partes.push(atual.trim()); atual = ''; }
-      atual += f;
-    }
-    if (atual.trim()) partes.push(atual.trim());
-    return partes;
-  }
-  async function buscarAudio(texto) {
-    const r = await fetch('/api/narracao', { method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto, voz }) });
-    if (!r.ok) throw new Error('narracao ' + r.status);
+  let trechos = [], i = 0, vez = 0, audio = null, prox = null, tocando = false, aoMudar = () => {}, chave = '';
+  let voz = localStorage.getItem('vozNarracao') || 'pt-BR-FranciscaNeural', velocidade = 0;
+  async function buscar(n) {
+    const r = await fetch('/api/narracao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texto: trechos[n].textContent, voz, velocidade }) });
+    if (!r.ok) throw new Error('voz');
     return URL.createObjectURL(await r.blob());
   }
-  async function tocarPedaco() {
-    if (!tocando || indice >= pedacos.length) { tocando = false; return; }
+  function calar() { vez++; if (audio) { audio.pause(); URL.revokeObjectURL(audio.src); audio = null; } }
+  function marcar() {
+    trechos.forEach((t, n) => t.style.cssText = n === i ? 'background:#ffe066;color:#111;border-bottom:3px solid #e08a00' : '');
+    trechos[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    try { localStorage.setItem(chave, i); } catch {}
+  }
+  async function tocar() {
+    calar(); const minha = vez; tocando = true; marcar(); aoMudar(true);
     try {
-      urlAtual = await buscarAudio(pedacos[indice]);
-      audio = new Audio(urlAtual);
-      audio.onended = () => { URL.revokeObjectURL(urlAtual); indice++; tocarPedaco(); };
-      audio.onerror = () => { tocando = false; };
+      const url = await (prox?.n === i ? prox.p : buscar(i));
+      if (minha !== vez) return;
+      prox = i + 1 < trechos.length ? { n: i + 1, p: buscar(i + 1) } : null;
+      prox?.p.catch(() => {});
+      audio = new Audio(url);
+      audio.onended = () => { if (i + 1 < trechos.length) { i++; tocar(); } else { tocando = false; aoMudar(false); } };
       await audio.play();
-    } catch { tocando = false; avisar('A voz não respondeu, tenta de novo.'); }
+    } catch { if (minha === vez) { prox = null; tocando = false; aoMudar(false); avisar('A voz não respondeu. Toque em ▶ de novo.'); } }
   }
   return {
-    definirVoz(v) { voz = v; localStorage.setItem('vozNarracao', v); },
-    vozAtual() { return voz; },
-    ouvir(texto) { pedacos = fatiar(texto); indice = 0; tocando = true; tocarPedaco(); },
-    pausar() { tocando = false; if (audio) audio.pause(); },
-    continuar() { tocando = true;
-      if (audio && audio.paused && indice < pedacos.length) audio.play(); else tocarPedaco(); },
-    parar() { tocando = false; indice = 0; if (audio) { audio.pause(); audio = null; } },
+    definirVoz(v) { voz = v; prox = null; localStorage.setItem('vozNarracao', v); },
+    vozAtual: () => voz,
+    abrir(lista, nome, mudou) { trechos = lista; chave = nome; aoMudar = mudou; prox = null;
+      i = Math.min(Number(localStorage.getItem(nome)) || 0, lista.length - 1); tocar(); },
+    ir(n) { i = Math.max(0, Math.min(trechos.length - 1, n)); tocar(); },
+    passo(d) { this.ir(i + d); },
+    alternar() {
+      if (tocando) { tocando = false; if (audio) audio.pause(); else calar(); aoMudar(false); }
+      else if (audio?.paused && !audio.ended) { tocando = true; audio.play(); aoMudar(true); }
+      else tocar();
+    },
+    velocidade(v) { velocidade = v; prox = null; if (tocando) tocar(); else calar(); },
+    parar() { calar(); tocando = false; prox = null; },
   };
 })();
-async function textoDoEpub(item) {
-  const r = await fetch('/api/leitor/' + item.id);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || d.tipo !== 'epub') return null;
+// Parágrafos do EPUB na ordem correta do livro
+async function paragrafosDoEpub(url) {
   await script('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
-  const resp = await fetch('/api/epub/' + item.id);
-  if (!resp.ok) throw new Error('epub');
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).erro || 'Não consegui baixar o livro.');
   const zip = await JSZip.loadAsync(await resp.arrayBuffer());
-  const nomes = Object.keys(zip.files).filter(n => /\.(x?html?)$/i.test(n)).sort();
-  let texto = '';
-  for (const n of nomes.slice(0, 30)) {
-    const html = await zip.files[n].async('string');
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    texto += ' ' + (doc.body ? doc.body.textContent : '');
-    if (texto.length > 60000) break;
+  const xml = async (n, tipo = 'application/xml') => new DOMParser().parseFromString(await zip.file(n).async('string'), tipo);
+  const opf = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path');
+  const doc = await xml(opf), itens = {};
+  doc.querySelectorAll('manifest > item').forEach(x => itens[x.getAttribute('id')] = x.getAttribute('href'));
+  const lista = [];
+  for (const ref of doc.querySelectorAll('spine > itemref')) {
+    const caminho = new URL(itens[ref.getAttribute('idref')], 'http://z/' + opf).pathname.slice(1);
+    const pag = await xml(decodeURIComponent(caminho), 'text/html');
+    const sel = 'p,h1,h2,h3,h4,li,blockquote,div';
+    pag.body.querySelectorAll(sel).forEach(e => {
+      const t = e.textContent.replace(/\s+/g, ' ').trim();
+      if (t && !e.querySelector(sel)) lista.push(t);
+    });
   }
-  return texto.replace(/\s+/g, ' ').trim();
+  return lista;
 }
-let ouvindoItem = null;
-async function aoOuvir(item) {
-  if (ouvindoItem === item.id) { Narracao.pausar(); ouvindoItem = null;
-    return avisar('Narração pausada. Aperta Ouvir com IA de novo para continuar do começo.'); }
-  avisar('Preparando a narração...');
-  let texto = null;
-  try { texto = await textoDoEpub(item); } catch {}
-  if (!texto) return avisar('Por enquanto a narração é nos livros EPUB. PDF chega na próxima frente.');
-  ouvindoItem = item.id;
-  avisar('🎧 Narrando: ' + item.titulo);
-  Narracao.ouvir(texto);
+function fatiar(texto) {
+  const partes = []; let atual = '';
+  for (const p of texto.match(/[^.!?…]+[.!?…]*["”']?\s*/g) || [texto])
+    for (const f of p.match(/.{1,300}(\s|$)|.{1,300}/g) || []) {
+      if (atual && (atual + f).length > 240) { partes.push(atual); atual = ''; }
+      atual += f;
+    }
+  if (atual.trim()) partes.push(atual);
+  return partes;
+}
+async function aoOuvir(item, filho) {
+  const area = moldura(filho ? filho.nome : item.titulo);
+  area.textContent = 'Preparando o livro...';
+  const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
+  try {
+    const r = await fetch(`/api/leitor/${item.id}${q}`), d = await r.json();
+    if (!r.ok) throw new Error(d.erro);
+    if (d.tipo === 'pasta') {
+      const livros = d.itens.filter(x => /\.epub$/i.test(x.nome));
+      if (livros.length === 1) return aoOuvir(item, livros[0]);
+      if (livros.length) return area.replaceChildren(...livros.map(x => {
+        const b = botaoLeitor(x.nome, () => aoOuvir(item, x));
+        b.style.cssText += ';display:block;width:calc(100% - 24px);margin:10px 12px';
+        return b;
+      }));
+    }
+    if (d.tipo !== 'epub') throw new Error('Por enquanto a narração é só em livros EPUB.');
+    const paragrafos = await paragrafosDoEpub(`/api/epub/${item.id}${q}`);
+    if (!area.isConnected) return;
+    if (!paragrafos.length) throw new Error('Não achei texto neste livro.');
+    const texto = el('div'), trechos = [];
+    texto.style.cssText = 'flex:1;min-height:0;overflow:auto;background:#fdf8ec;color:#1c1a17;padding:18px;font:18px/1.7 Georgia,serif';
+    paragrafos.forEach(p => {
+      const par = el('p'); par.style.marginBottom = '12px';
+      fatiar(p).forEach(t => {
+        const span = el('span', '', t), n = trechos.length;
+        span.onclick = () => Narracao.ir(n);
+        trechos.push(span); par.append(span);
+      });
+      texto.append(par);
+    });
+    const barra = el('div');
+    barra.style.cssText = 'display:flex;justify-content:space-around;align-items:center;gap:6px;padding:10px;background:#141b3d';
+    const play = botaoLeitor('⏸', () => Narracao.alternar());
+    const vel = el('select');
+    [['Lenta', -20], ['Normal', 0], ['Rápida', 25]].forEach(([n, v]) => vel.add(new Option(n, v, v === 0, v === 0)));
+    vel.onchange = () => Narracao.velocidade(Number(vel.value));
+    barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
+    area.style.cssText += ';display:flex;flex-direction:column';
+    area.replaceChildren(texto, barra);
+    Narracao.abrir(trechos, `dm-ouvir-${item.id}-${filho?.item || ''}`, on => play.textContent = on ? '⏸' : '▶');
+  } catch (e) { if (area.isConnected) area.textContent = e.message || 'Não consegui abrir.'; }
 }
 
-function aoMicrofone() { avisar('A pesquisa por voz ainda não está ligada.'); }
+function aoMicrofone() {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) return avisar('Este navegador não tem pesquisa por voz.');
+  const r = new R(); r.lang = 'pt-BR';
+  r.onresult = e => { $('busca').value = e.results[0][0].transcript.replace(/\.$/, ''); mostrar(); };
+  r.onerror = () => avisar('Não ouvi. Libere o microfone e tente de novo.');
+  r.start(); avisar('Fale o nome do livro...');
+}
 // ======================
 
 const categorias = [['Mangá Anime','📖'],['Filmes','🎬'],['Séries','📺'],['Livros','📚'],['HQs','💥'],['Animes','🎮']];
@@ -216,54 +271,58 @@ function el(tag, classe, texto) {
   if (texto) e.textContent = texto;
   return e;
 }
+const ehNovo = i => Date.now() - parseInt(i.id.slice(0, 8), 16) * 1000 < 14 * 864e5;
+function capaDe(item) {
+  const c = el('div', 'capa', item.capa ? '' : 'Sem capa');
+  if (item.capa) c.style.backgroundImage = `url("${item.capa.startsWith('data:') ? item.capa : encodeURI(item.capa)}")`;
+  return c;
+}
 function cartao(item, grande) {
-  const a = el('article', grande ? 'grande' : '');
-  const capa = el('div', 'capa', item && item.capa ? '' : 'Capa');
-  if (item && item.capa) capa.style.backgroundImage = `url("${item.capa.startsWith('data:') ? item.capa : encodeURI(item.capa)}")`;
-  const info = el('div', 'info');
-  info.append(el('h3', '', item ? item.titulo : 'Em breve'),
-    el('p', '', item ? item.descricao : 'Novo conteúdo vai aparecer aqui.'),
-    el('small', '', item ? `${item.idioma} | ${item.categoria}` : ''));
-  const acoes = el('div', 'acoes');
-  const botao = (classe, texto, acao) => {
-    const b = el('button', classe, texto);
-    b.onclick = () => item ? acao(item) : avisar('Ainda não há conteúdo nesta vaga.');
-    acoes.append(b);
-  };
-  botao('ler', '▶ Ler Agora', aoLer);
-  botao('ouvir', '🎧 Ouvir com IA', aoOuvir);
-  botao('fav', item && favoritos.includes(item.id) ? '★' : '☆', i => {
-    favoritos = favoritos.includes(i.id) ? favoritos.filter(x => x !== i.id) : [...favoritos, i.id];
-    try { localStorage.setItem('dm-fav', JSON.stringify(favoritos)); } catch {}
-    mostrar();
-  });
-  if (aba === 'biblioteca' && item) {
-    const tirar = el('button', 'fav', '🗑️ Tirar');
-    tirar.onclick = () => {
-      favoritos = favoritos.filter(x => x !== item.id);
-      try { localStorage.setItem('dm-fav', JSON.stringify(favoritos));
-        const pr = JSON.parse(localStorage.getItem('dm-progresso')) || {};
-        delete pr[item.id]; localStorage.setItem('dm-progresso', JSON.stringify(pr)); } catch {}
-      avisar('Tirado da sua biblioteca.'); mostrar();
-    };
-    acoes.append(tirar);
-  }
-  a.append(capa, info, acoes);
+  const a = el('article', grande ? 'mini topo-novo' : 'mini'), capa = capaDe(item);
+  if (ehNovo(item)) capa.append(el('span', 'selo', 'NOVO'));
+  a.append(capa, el('h3', '', item.titulo));
+  a.onclick = () => detalhes(item);
   return a;
 }
+let ficha = null;
+function detalhes(item) {
+  ficha?.remove();
+  ficha = el('div', 'ficha');
+  const acoes = el('div', 'fichaAcoes');
+  const botao = (texto, acao) => { const b = botaoLeitor(texto, acao); acoes.append(b); return b; };
+  botao('▶ Ler', () => aoLer(item));
+  botao('🎧 Ouvir', () => aoOuvir(item));
+  const fav = botao('', () => {
+    favoritos = favoritos.includes(item.id) ? favoritos.filter(x => x !== item.id) : [...favoritos, item.id];
+    salvarFav(); pintar(); mostrar();
+  });
+  const pintar = () => fav.textContent = favoritos.includes(item.id) ? '★ Nos favoritos' : '☆ Favoritar';
+  pintar();
+  if (aba === 'biblioteca') botao('🗑️ Tirar', () => {
+    favoritos = favoritos.filter(x => x !== item.id); salvarFav();
+    const pr = progresso(); delete pr[item.id];
+    try { localStorage.setItem('dm-progresso', JSON.stringify(pr)); } catch {}
+    ficha.remove(); mostrar();
+  });
+  botao('⬅ Voltar', () => ficha.remove());
+  ficha.append(capaDe(item), el('h2', '', item.titulo),
+    el('small', '', [item.ano, item.idioma, item.categoria].filter(Boolean).join(' | ')),
+    el('p', '', item.descricao || 'Sem descrição.'), acoes);
+  document.body.append(ficha);
+}
+const salvarFav = () => { try { localStorage.setItem('dm-fav', JSON.stringify(favoritos)); } catch {} };
+function progresso() { try { return JSON.parse(localStorage.getItem('dm-progresso')) || {}; } catch { return {}; } }
 function mostrar() {
-  const busca = $('busca').value.trim().toLowerCase();
+  const busca = $('busca').value.trim().toLowerCase(), pr = progresso();
   const filtrados = conteudos.filter(c =>
     (!categoria || c.categoria === categoria) &&
     (aba !== 'favoritos' || favoritos.includes(c.id)) &&
-    (aba !== 'biblioteca' || favoritos.includes(c.id) ||
-      (JSON.parse(localStorage.getItem('dm-progresso') || '{}')[c.id])) &&
+    (aba !== 'biblioteca' || favoritos.includes(c.id) || pr[c.id]) &&
     c.titulo.toLowerCase().includes(busca));
   const principal = aba === 'inicio' && !busca ? (filtrados.find(c => c.destaque) || filtrados[0]) : null;
-  const resto = filtrados.filter(c => c !== principal);
-  $('destaque').replaceChildren(...(aba === 'inicio' && !busca ? [cartao(principal, true)] : []));
-  $('lista').replaceChildren(...(conteudos.length ? resto.map(c => cartao(c)) : [1,2,3].map(() => cartao(null))));
-  if (conteudos.length && !filtrados.length) $('lista').append(el('article', '', 'Nada encontrado aqui ainda.'));
+  $('destaque').replaceChildren(...(principal ? [cartao(principal, true)] : []));
+  $('lista').replaceChildren(...filtrados.map(c => cartao(c)));
+  if (!filtrados.length) $('lista').append(el('p', 'vazio', 'Nada aqui ainda.'));
 }
 
 categorias.forEach(([nome, icone]) => {
@@ -289,6 +348,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     : aba === 'biblioteca' ? '📚 Minha Biblioteca' : '⭐ Mais Populares';
   mostrar();
 });
+let amostra = null;
 function abrirConfig() {
   const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;overflow:auto;padding:18px';
   const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:440px;margin:auto;color:#fff';
@@ -314,8 +374,10 @@ function abrirConfig() {
         const r = await fetch('/api/narracao', { method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ texto: 'Olá! Eu sou ' + nome + ', e essa aqui é a minha voz. Vou narrar seus livros no Diamante Mangá.', voz: id }) });
+        if (!r.ok) throw new Error('voz');
         const url = URL.createObjectURL(await r.blob());
-        const a = new Audio(url); play._audio = a;
+        amostra?.pause();
+        const a = new Audio(url); play._audio = a; amostra = a;
         a.onended = () => { URL.revokeObjectURL(url); play.textContent = '▶'; play._audio = null; };
         await a.play(); play.textContent = '⏸';
       } catch { avisar('A voz não respondeu, tenta de novo.'); play.textContent = '▶'; }
@@ -326,7 +388,7 @@ function abrirConfig() {
     escolher.style.cssText = 'padding:10px 14px;border-radius:12px;border:0;background:#7b2ff7;color:#fff;font-size:15px;flex:none';
     escolher.onclick = () => { Narracao.definirVoz(id);
       avisar('Voz escolhida: ' + nome + ' — ' + origem);
-      fundo.remove(); abrirConfig(); };
+      amostra?.pause(); fundo.remove(); abrirConfig(); };
     linha.append(play, info, escolher);
     caixa.append(linha);
   });
@@ -337,7 +399,7 @@ function abrirConfig() {
   caixa.style.position = 'relative'; caixa.append(sair);
   const voltar = el('button', '', '⬅ Voltar para a biblioteca');
   voltar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
-  voltar.onclick = () => fundo.remove();
+  voltar.onclick = () => { amostra?.pause(); fundo.remove(); };
   caixa.append(voltar); fundo.append(caixa); document.body.append(fundo);
 }
 $('todos').onclick = () => {
@@ -362,3 +424,25 @@ fetch('/api/eu').then(r => r.json()).then(d => {
   a.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99;background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;padding:10px 14px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:14px';
   document.body.appendChild(a);
 }).catch(() => {});
+
+
+// ===== visual dos cards pequenos e da ficha =====
+document.querySelector('.narra')?.remove(); // o idioma fica só nas Configurações
+const estilo = document.createElement('style');
+estilo.textContent = `
+#lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;padding:8px}
+article.mini{display:block;margin:0;padding:4px;cursor:pointer}
+.mini .capa{position:relative;width:100%;min-height:0;aspect-ratio:2/3}
+.mini h3{font-size:.72rem;margin-top:4px;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+article.topo-novo{width:46%;margin:8px auto;border-color:#a44cff;box-shadow:0 0 14px #a44cff}
+.selo{position:absolute;top:4px;left:4px;background:#ff2d55;color:#fff;font:800 .65rem system-ui;padding:3px 7px;border-radius:8px}
+.vazio{grid-column:1/-1;text-align:center;padding:16px}
+.ficha{position:fixed;inset:0;z-index:150;background:#060a2a;overflow:auto;padding:18px;text-align:center}
+.ficha .capa{width:58%;max-width:260px;aspect-ratio:2/3;margin:0 auto 12px}
+.ficha h2{display:block;border:0;font-size:1.3rem}
+.ficha small{color:#7fd4ff}
+.ficha p{margin:12px 0;line-height:1.5;text-align:left}
+.fichaAcoes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fichaAcoes button:last-child{grid-column:1/-1}
+#aviso{z-index:300}`;
+document.head.append(estilo);
