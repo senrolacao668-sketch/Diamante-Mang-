@@ -6,10 +6,58 @@ const API = '/api/conteudos';
 let conteudos = [];
 
 // ===== LIGUE AQUI =====
+// ===== LEITOR (preview do Drive dentro do site) =====
+function analisarDrive(link) {
+  const texto = String(link || '');
+  let m = texto.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+  if (m) return { tipo: 'arquivo', id: m[1] };
+  m = texto.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/);
+  if (m) return { tipo: 'pasta', id: m[1] };
+  m = texto.match(/drive\.google\.com\/open\?id=([\w-]+)/);
+  if (m) return { tipo: 'arquivo', id: m[1] };
+  return null;
+}
+let leitorEl = null;
+function fecharLeitor() {
+  if (leitorEl) { leitorEl.remove(); leitorEl = null; }
+  document.body.style.overflow = '';
+}
+function abrirLeitor(titulo, idArquivo) {
+  fecharLeitor();
+  leitorEl = el('div', 'leitor');
+  leitorEl.style.cssText = 'position:fixed;inset:0;z-index:200;background:#0b1026;display:flex;flex-direction:column;height:100dvh';
+  const barra = el('div');
+  barra.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 12px;background:#141b3d';
+  const voltar = el('button', '', '⬅ Voltar');
+  voltar.style.cssText = 'background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;border:0;padding:10px 14px;border-radius:999px;font-size:14px';
+  voltar.onclick = fecharLeitor;
+  const nome = el('b', '', titulo || 'Lendo');
+  nome.style.cssText = 'flex:1;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center';
+  const cheia = el('button', '', '⛶ Tela Cheia');
+  cheia.style.cssText = voltar.style.cssText;
+  cheia.onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (leitorEl.requestFullscreen) leitorEl.requestFullscreen();
+  };
+  barra.append(voltar, nome, cheia);
+  const quadro = document.createElement('iframe');
+  quadro.src = 'https://drive.google.com/file/d/' + idArquivo + '/preview';
+  quadro.title = titulo || 'Leitor';
+  quadro.allow = 'autoplay; fullscreen';
+  quadro.setAttribute('allowfullscreen', '');
+  quadro.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
+  leitorEl.append(barra, quadro);
+  document.body.append(leitorEl);
+  document.body.style.overflow = 'hidden';
+}
 function aoLer(item) {
+  const drive = analisarDrive(item.link);
+  if (drive && drive.tipo === 'arquivo') return abrirLeitor(item.titulo, drive.id);
+  if (drive && drive.tipo === 'pasta') return avisar('Pasta: capítulos chegam no próximo passo.');
   if (/^https?:\/\//i.test(item.link)) window.open(item.link, '_blank', 'noopener');
   else avisar('Este conteúdo está sem link.');
 }
+// ===== fim do leitor =====
 function aoOuvir(item) { avisar('A narração com IA ainda não está ligada.'); }
 function aoMicrofone() { avisar('A pesquisa por voz ainda não está ligada.'); }
 // ======================
