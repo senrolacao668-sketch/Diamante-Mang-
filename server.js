@@ -7,6 +7,7 @@ if (!MONGODB_URI || !ADMIN_SENHA || !SESSION_SECRET) {
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+const { Readable } = require('stream'), { pipeline } = require('stream/promises');
 let conteudos, usuarios;
 
 // Sessão: cookie assinado, válido por 7 dias
@@ -120,6 +121,57 @@ app.get('/api/capa/:id', soLiberado, async (req, res) => {
   const c = id(req) && await conteudos.findOne({ _id: id(req) });
   if (!c?.capaDados) return res.sendStatus(404);
   res.set('Cache-Control', 'private, max-age=31536000').type('jpg').send(Buffer.from(c.capaDados, 'base64'));
+});
+
+// ===== LEITOR: pasta vira capítulos, EPUB passa direto (sem guardar na memória) =====
+const CHAVE = process.env.DRIVE_API_KEY, MAX_EPUB = 60 * 1024 * 1024;
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const drive = (caminho, q = {}) => fetch(`${DRIVE}${caminho}?${new URLSearchParams({ ...q, key: CHAVE })}`, { signal: AbortSignal.timeout(60000) });
+const idDrive = link => String(link).match(/drive\.google\.com\/(?:file\/d\/|drive\/(?:u\/\d+\/)?folders\/|open\?id=)([\w-]+)/)?.[1];
+const tipoDe = f => f.mimeType === 'application/vnd.google-apps.folder' ? 'pasta'
+  : f.mimeType === 'application/epub+zip' || /\.epub$/i.test(f.name) ? 'epub' : 'previa';
+// Só abre o link do conteúdo publicado, ou um item que o próprio servidor listou (assinado)
+async function alvo(req) {
+  const _id = id(req), c = _id && await conteudos.findOne({ _id });
+  if (!c || (c.status !== 'Publicado' && !ehAdmin(req))) return null;
+  const { item, s } = req.query;
+  if (!item) return idDrive(c.link);
+  return /^[\w-]+$/.test(item) && s === assinar(`${_id}:${item}`) ? item : null;
+}
+async function metadados(arquivo) {
+  const r = await drive('/' + arquivo, { fields: 'id,name,mimeType,size' });
+  return r.ok ? r.json() : null;
+}
+app.get('/api/leitor/:id', soLiberado, async (req, res) => {
+  if (!CHAVE) return res.status(503).json({ erro: 'Falta a DRIVE_API_KEY no Render.' });
+  const arquivo = await alvo(req), f = arquivo && await metadados(arquivo);
+  if (!f) return res.status(404).json({ erro: 'Não consegui abrir. Confira se o link está como "Qualquer pessoa com o link".' });
+  if (tipoDe(f) !== 'pasta') return res.json({ tipo: tipoDe(f), arquivo: f.id });
+  const itens = []; let pageToken = '';
+  do {
+    const r = await drive('', { q: `'${f.id}' in parents and trashed=false`, orderBy: 'folder,name_natural', pageSize: 200, fields: 'nextPageToken,files(id,name,mimeType)', pageToken });
+    if (!r.ok) return res.status(502).json({ erro: 'O Drive não listou a pasta. Tente de novo.' });
+    const d = await r.json();
+    itens.push(...d.files); pageToken = d.nextPageToken || '';
+  } while (pageToken && itens.length < 1000);
+  res.json({ tipo: 'pasta', itens: itens.map(i => ({ nome: i.name, item: i.id, s: assinar(`${req.params.id}:${i.id}`) })) });
+});
+let baixando = 0; // teto de downloads ao mesmo tempo
+app.get('/api/epub/:id', soLiberado, async (req, res) => {
+  const arquivo = CHAVE && await alvo(req), f = arquivo && await metadados(arquivo);
+  if (!f || tipoDe(f) !== 'epub') return res.sendStatus(404);
+  if (!(Number(f.size) <= MAX_EPUB)) return res.status(413).json({ erro: 'EPUB grande demais (limite de 60 MB).' });
+  if (baixando >= 3) return res.status(429).json({ erro: 'Servidor ocupado. Tente em instantes.' });
+  baixando++;
+  try {
+    const r = await drive('/' + f.id, { alt: 'media' });
+    if (!r.ok) return res.status(502).json({ erro: 'O Drive não liberou o arquivo agora.' });
+    res.type('application/epub+zip');
+    await pipeline(Readable.fromWeb(r.body), res);
+  } catch (e) {
+    console.error('EPUB:', e.message);
+    if (!res.headersSent) res.status(502).json({ erro: 'Falha ao baixar o EPUB.' }); else res.destroy();
+  } finally { baixando--; }
 });
 
 new MongoClient(MONGODB_URI).connect().then(cliente => {

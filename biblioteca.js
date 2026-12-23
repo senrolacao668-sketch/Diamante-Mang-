@@ -17,43 +17,105 @@ function analisarDrive(link) {
   if (m) return { tipo: 'arquivo', id: m[1] };
   return null;
 }
-let leitorEl = null;
+let leitorEl = null, livro = null;
+const BOTAO = 'background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;border:0;padding:10px 14px;border-radius:999px;font-size:14px';
+function botaoLeitor(texto, acao) {
+  const b = el('button', '', texto);
+  b.style.cssText = BOTAO; b.onclick = acao;
+  return b;
+}
 function fecharLeitor() {
+  if (livro) { livro.destroy(); livro = null; }
   if (leitorEl) { leitorEl.remove(); leitorEl = null; }
   document.body.style.overflow = '';
 }
-function abrirLeitor(titulo, idArquivo) {
+// Moldura de leitura: devolve a área do meio
+function moldura(titulo, voltarPara) {
   fecharLeitor();
   leitorEl = el('div', 'leitor');
   leitorEl.style.cssText = 'position:fixed;inset:0;z-index:200;background:#0b1026;display:flex;flex-direction:column;height:100dvh';
   const barra = el('div');
   barra.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 12px;background:#141b3d';
-  const voltar = el('button', '', '⬅ Voltar');
-  voltar.style.cssText = 'background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;border:0;padding:10px 14px;border-radius:999px;font-size:14px';
-  voltar.onclick = fecharLeitor;
   const nome = el('b', '', titulo || 'Lendo');
   nome.style.cssText = 'flex:1;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center';
-  const cheia = el('button', '', '⛶ Tela Cheia');
-  cheia.style.cssText = voltar.style.cssText;
-  cheia.onclick = () => {
+  const tela = leitorEl;
+  barra.append(botaoLeitor('⬅ Voltar', voltarPara || fecharLeitor), nome, botaoLeitor('⛶ Tela Cheia', () => {
     if (document.fullscreenElement) document.exitFullscreen();
-    else if (leitorEl.requestFullscreen) leitorEl.requestFullscreen();
-  };
-  barra.append(voltar, nome, cheia);
-  const quadro = document.createElement('iframe');
-  quadro.src = 'https://drive.google.com/file/d/' + idArquivo + '/preview';
-  quadro.title = titulo || 'Leitor';
-  quadro.allow = 'autoplay; fullscreen';
-  quadro.setAttribute('allowfullscreen', '');
-  quadro.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
-  leitorEl.append(barra, quadro);
+    else tela.requestFullscreen?.();
+  }));
+  const area = el('div');
+  area.style.cssText = 'flex:1;min-height:0;overflow:auto;color:#fff';
+  leitorEl.append(barra, area);
   document.body.append(leitorEl);
   document.body.style.overflow = 'hidden';
+  return area;
+}
+function previa(area, arquivo) {
+  const quadro = document.createElement('iframe');
+  quadro.src = 'https://drive.google.com/file/d/' + encodeURIComponent(arquivo) + '/preview';
+  quadro.allow = 'autoplay; fullscreen';
+  quadro.setAttribute('allowfullscreen', '');
+  quadro.style.cssText = 'display:block;width:100%;height:100%;border:0;background:#fff';
+  area.replaceChildren(quadro);
+}
+function script(src) {
+  return new Promise((ok, falha) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => { s.remove(); falha(new Error('Sem conexão.')); };
+    document.head.append(s);
+  });
+}
+async function abrirEpub(area, url) {
+  await script('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+  await script('https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js');
+  const r = await fetch(url);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'Não consegui baixar o EPUB.');
+  const dados = await r.arrayBuffer();
+  if (!area.isConnected) return; // a pessoa já fechou
+  const pagina = el('div');
+  pagina.style.cssText = 'flex:1;min-height:0;background:#fff';
+  const barra = el('div');
+  barra.style.cssText = 'display:flex;justify-content:space-between;padding:10px 12px;background:#141b3d';
+  barra.append(botaoLeitor('◀ Anterior', () => tela.prev()), botaoLeitor('Próxima ▶', () => tela.next()));
+  area.style.cssText += ';display:flex;flex-direction:column';
+  area.replaceChildren(pagina, barra);
+  livro = ePub(dados);
+  const tela = livro.renderTo(pagina, { width: '100%', height: '100%' });
+  await tela.display();
+}
+async function abrirConteudo(item, filho, voltarPara) {
+  const titulo = filho ? filho.nome : item.titulo;
+  const area = moldura(titulo, voltarPara);
+  area.textContent = 'Abrindo...';
+  const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
+  try {
+    const r = await fetch(`/api/leitor/${item.id}${q}`);
+    const d = await r.json();
+    if (!area.isConnected) return;
+    if (!r.ok) {
+      // Sem a chave, arquivo comum continua abrindo como antes
+      const direto = filho ? filho.item : analisarDrive(item.link).tipo === 'arquivo' && analisarDrive(item.link).id;
+      if (r.status === 503 && direto) return previa(area, direto);
+      throw new Error(d.erro);
+    }
+    if (d.tipo === 'previa') return previa(area, d.arquivo);
+    if (d.tipo === 'epub') return await abrirEpub(area, `/api/epub/${item.id}${q}`);
+    mostrarCapitulos(item, titulo, d.itens, voltarPara);
+  } catch (e) { if (area.isConnected) area.textContent = e.message || 'Não consegui abrir.'; }
+}
+function mostrarCapitulos(item, titulo, itens, voltarPara) {
+  const area = moldura(titulo, voltarPara);
+  if (!itens.length) return area.textContent = 'Pasta vazia.';
+  const voltarAqui = () => mostrarCapitulos(item, titulo, itens, voltarPara);
+  itens.forEach(filho => {
+    const b = botaoLeitor(filho.nome, () => abrirConteudo(item, filho, voltarAqui));
+    b.style.cssText += ';display:block;width:calc(100% - 24px);margin:10px 12px;text-align:left';
+    area.append(b);
+  });
 }
 function aoLer(item) {
-  const drive = analisarDrive(item.link);
-  if (drive && drive.tipo === 'arquivo') return abrirLeitor(item.titulo, drive.id);
-  if (drive && drive.tipo === 'pasta') return avisar('Pasta: capítulos chegam no próximo passo.');
+  if (analisarDrive(item.link)) return abrirConteudo(item);
   if (/^https?:\/\//i.test(item.link)) window.open(item.link, '_blank', 'noopener');
   else avisar('Este conteúdo está sem link.');
 }
