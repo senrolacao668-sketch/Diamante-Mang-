@@ -116,6 +116,8 @@ function mostrarCapitulos(item, titulo, itens, voltarPara) {
   });
 }
 function aoLer(item) {
+  try { const pr = JSON.parse(localStorage.getItem('dm-progresso')) || {};
+    pr[item.id] = Date.now(); localStorage.setItem('dm-progresso', JSON.stringify(pr)); } catch {}
   if (analisarDrive(item.link)) return abrirConteudo(item);
   if (/^https?:\/\//i.test(item.link)) window.open(item.link, '_blank', 'noopener');
   else avisar('Este conteúdo está sem link.');
@@ -170,6 +172,8 @@ function mostrar() {
   const filtrados = conteudos.filter(c =>
     (!categoria || c.categoria === categoria) &&
     (aba !== 'favoritos' || favoritos.includes(c.id)) &&
+    (aba !== 'biblioteca' || favoritos.includes(c.id) ||
+      (JSON.parse(localStorage.getItem('dm-progresso') || '{}')[c.id])) &&
     c.titulo.toLowerCase().includes(busca));
   const principal = aba === 'inicio' && !busca ? (filtrados.find(c => c.destaque) || filtrados[0]) : null;
   const resto = filtrados.filter(c => c !== principal);
@@ -189,12 +193,32 @@ categorias.forEach(([nome, icone]) => {
   $('cats').append(b);
 });
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  if (b.dataset.aba === 'biblioteca' || b.dataset.aba === 'config') return avisar('Essa área ainda vai ser criada.');
+  if (b.dataset.aba === 'config') return abrirConfig();
   aba = b.dataset.aba;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  $('titulo').firstChild.textContent = aba === 'favoritos' ? '⭐ Favoritos' : '⭐ Mais Populares';
+  $('titulo').firstChild.textContent = aba === 'favoritos' ? '⭐ Favoritos'
+    : aba === 'biblioteca' ? '📚 Minha Biblioteca' : '⭐ Mais Populares';
   mostrar();
 });
+function abrirConfig() {
+  const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.92);z-index:60;display:flex;align-items:center;justify-content:center;padding:18px';
+  const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:420px;color:#fff';
+  caixa.append(el('h2', '', '⚙️ Configurações'));
+  const rot = el('p', '', 'Idioma da narração e tradução:'); caixa.append(rot);
+  const sel = el('select');
+  ['Português','Inglês','Espanhol','Japonês'].forEach(i => { const o = el('option', '', i); o.value = i; sel.append(o); });
+  sel.value = localStorage.getItem('dm-idioma') || 'Português';
+  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px';
+  sel.onchange = () => { localStorage.setItem('dm-idioma', sel.value); const n = document.querySelector('#narrar select, select'); if (n) n.value = sel.value; avisar('Idioma salvo: ' + sel.value); };
+  caixa.append(sel);
+  const sair = el('button', '', '🚪 Sair da conta');
+  sair.style.cssText = 'width:100%;margin-top:16px;padding:14px;border-radius:12px;background:#c2183f;color:#fff;font-size:16px;border:0';
+  sair.onclick = async () => { await fetch('/api/sair', { method: 'POST' }); location.href = '/'; };
+  const fechar = el('button', '', 'Fechar');
+  fechar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px';
+  fechar.onclick = () => fundo.remove();
+  caixa.append(sair, fechar); fundo.append(caixa); document.body.append(fundo);
+}
 $('todos').onclick = () => {
   categoria = ''; $('busca').value = '';
   [...$('cats').children].forEach(x => x.classList.remove('on'));
