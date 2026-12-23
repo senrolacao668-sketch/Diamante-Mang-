@@ -73,7 +73,6 @@ async function mostrar() {
       [['Liberar', 'sim', decidir('Liberado')], ['Rejeitar', 'nao', decidir('Rejeitado')]]);
   });
 }
-$('enviar').onclick = () => guardar('Aguardando confirmação');
 $('publicar').onclick = () => guardar('Publicado');
 $('atualizar').onclick = mostrar;
 $('capa').onchange = e => {
