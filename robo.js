@@ -68,9 +68,9 @@ function pontuarCategoria(pista) {
   soma('Livros', ['livro', 'romance', 'apostila', 'ebook', 'autor'], 3);
   soma('HQs', ['hq', 'quadrinhos', 'gibi', 'comic'], 3);
   soma('Animes', ['anime', 'episodio', 'ep '], 3);
-  soma('Filmes', ['filme', 'movie'], 3);
+  soma('Filmes', ['filme'], 1);
   soma('Séries', ['serie', 'temporada', 't01e', 's01e'], 3);
-  if (/\.(epub)\b/.test(t)) p['Livros'] += 2;
+  if (/\bepub\b/.test(t)) p['Livros'] += 4;
   if (/\.(cbz|cbr)\b/.test(t)) { p['HQs'] += 2; p['Mangá Anime'] += 1; }
   if (/\.(mp4|mkv|avi)\b/.test(t)) { p['Filmes'] += 2; p['Animes'] += 1; }
   const ordenado = Object.entries(p).sort((a, b) => b[1] - a[1]);
