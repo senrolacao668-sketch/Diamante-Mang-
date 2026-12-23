@@ -46,6 +46,10 @@ function limite(req, res, next) {
 // Telas (só os arquivos listados são públicos)
 const arq = nome => (req, res) => res.sendFile(nome, { root: __dirname });
 app.use('/img', express.static(__dirname + '/img'));
+const icones = require('./icones');
+for (const n of ['512', '192'])
+  app.get(`/img/icon-${n}.png`, (req, res) =>
+    res.set('Cache-Control', 'public, max-age=31536000').type('jpg').send(Buffer.from(icones[n], 'base64')));
 for (const f of ['style.css', 'botoes.js', 'biblioteca.css', 'biblioteca.js', 'admin.css', 'admin.js', 'entrada-admin.js', 'manifest.json', 'sw.js'])
   app.get('/' + f, arq(f));
 app.get(['/', '/index.html'], arq('index.html'));
