@@ -292,7 +292,7 @@ function abrirConfig() {
   const sel = el('select');
   ['Português','Inglês','Espanhol','Japonês'].forEach(i => { const o = el('option', '', i); o.value = i; sel.append(o); });
   sel.value = localStorage.getItem('dm-idioma') || 'Português';
-  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;color:#111';
+  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;color:#111;background:#fff';
   sel.onchange = () => { localStorage.setItem('dm-idioma', sel.value); avisar('Idioma salvo: ' + sel.value); };
   caixa.append(sel);
   caixa.append(el('p', '', '🎙️ Voz do narrador — aperta o play para ouvir e escolhe a sua:'));
@@ -308,16 +308,19 @@ function abrirConfig() {
     const play = el('button', '', '▶');
     play.style.cssText = 'width:48px;height:48px;border-radius:50%;border:0;background:#f5b301;font-size:20px;color:#111;flex:none';
     play.onclick = async () => {
+      if (play._audio && !play._audio.paused) { play._audio.pause(); play.textContent = '▶'; return; }
+      if (play._audio && play._audio.paused && play._audio.currentTime > 0) {
+        play._audio.play(); play.textContent = '⏸'; return; }
       play.textContent = '…';
       try {
         const r = await fetch('/api/narracao', { method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ texto: 'Olá! Eu sou ' + nome + ', e essa aqui é a minha voz. Vou narrar seus livros no Diamante Mangá.', voz: id }) });
         const url = URL.createObjectURL(await r.blob());
-        const a = new Audio(url); a.onended = () => URL.revokeObjectURL(url);
-        await a.play();
-      } catch { avisar('A voz não respondeu, tenta de novo.'); }
-      play.textContent = '▶';
+        const a = new Audio(url); play._audio = a;
+        a.onended = () => { URL.revokeObjectURL(url); play.textContent = '▶'; play._audio = null; };
+        await a.play(); play.textContent = '⏸';
+      } catch { avisar('A voz não respondeu, tenta de novo.'); play.textContent = '▶'; }
     };
     const info = el('div'); info.style.flex = '1';
     info.append(el('strong', '', nome), el('div', '', origem));
@@ -329,13 +332,15 @@ function abrirConfig() {
     linha.append(play, info, escolher);
     caixa.append(linha);
   });
-  const sair = el('button', '', '🚪 Sair da conta');
-  sair.style.cssText = 'width:100%;margin-top:14px;padding:14px;border-radius:12px;background:#c2183f;color:#fff;font-size:16px;border:0';
+  const sair = el('button', '', '🚪');
+  sair.title = 'Sair da conta';
+  sair.style.cssText = 'position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;background:#c2183f;color:#fff;font-size:18px;border:0';
   sair.onclick = async () => { await fetch('/api/sair', { method: 'POST' }); location.href = '/'; };
+  caixa.style.position = 'relative'; caixa.append(sair);
   const voltar = el('button', '', '⬅ Voltar para a biblioteca');
   voltar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
   voltar.onclick = () => fundo.remove();
-  caixa.append(sair, voltar); fundo.append(caixa); document.body.append(fundo);
+  caixa.append(voltar); fundo.append(caixa); document.body.append(fundo);
 }
 $('todos').onclick = () => {
   categoria = ''; $('busca').value = '';
