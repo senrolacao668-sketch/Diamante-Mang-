@@ -37,7 +37,7 @@ function limparTitulo(nome) {
 }
 
 function anoDaPista(texto) {
-  const m = String(texto || '').match(/\b(19\d{2}|20[0-4]\d)\b/);
+  const m = String(texto || '').match(/\b(1[0-9]\d{2}|20[0-4]\d)\b/);
   return m ? Number(m[1]) : null;
 }
 
@@ -158,7 +158,7 @@ async function buscarOpenLibrary(titulo, autor) {
   if (!r.ok) return [];
   const j = await r.json();
   return (j.docs || []).map(d => ({
-    fonte: 'Open Library', titulos: [d.title].filter(Boolean),
+    fonte: 'Open Library', chave: d.key, titulos: [d.title].filter(Boolean),
     titulo: d.title || '', descricao: '',
     ano: d.first_publish_year || null,
     autor: (d.author_name || [])[0] || '',
@@ -185,6 +185,48 @@ module.exports = { CATEGORIAS, extrairLinks, driveDoLink, limparTitulo,
   anoDaPista, lerDrive, pontuarCategoria, idiomaDaPista, parecido,
   buscarMangaDex, buscarAniList, buscarOpenLibrary, escolher };
 
+// Lê a mensagem do amigo (WhatsApp): com rótulos ou só solta.
+const ROTULO = /^(t[ií]tulo|nome|livro|obra|autora?|ano|lan[cç]amento|publica[cç][aã]o|descri[cç][aã]o|sinopse|resumo|sobre[^:]{0,20}|idioma|categoria|g[eê]nero|link)\s*(?::|-\s|$)\s*(.*)$/i;
+function lerMensagem(texto) {
+  const r = { titulo: '', autor: '', ano: null, descricao: '' };
+  const solto = [], desc = [];
+  let naDescricao = false, negrito = '';
+  for (const bruta of String(texto).split('\n')) {
+    const marcada = bruta.trim();
+    const linha = marcada.replace(/https?:\/\/\S+/g, '').replace(/[*_~`]/g, '')
+      .replace(/^[^\p{L}\p{N}"“(]+/u, '').trim();
+    if (!linha) continue;
+    const m = linha.match(ROTULO);
+    if (m) {
+      const k = semAcento(m[1]), v = m[2].trim();
+      naDescricao = /^(desc|sinopse|resumo|sobre)/.test(k);
+      if (naDescricao) { if (v) desc.push(v); }
+      else if (/^(titulo|nome|livro|obra)/.test(k)) r.titulo = v;
+      else if (k.startsWith('autor')) r.autor = v;
+      else if (/^(ano|lanc|publi)/.test(k)) r.ano = Number(v.match(/\b(1\d{3}|20\d{2})\b/)?.[1]) || null;
+      continue;
+    }
+    if (naDescricao) { desc.push(linha); continue; }
+    if (!negrito && /^\W*\*[^*]+\*\W*$/.test(marcada)) negrito = linha;
+    if (/^_[^_]+_$/.test(marcada) && !r.autor) { r.autor = linha; continue; }
+    const soAno = linha.match(/^\(?((?:1[5-9]|20)\d{2})\)?$/);
+    if (soAno) { r.ano ||= Number(soAno[1]); continue; }
+    solto.push(linha);
+  }
+  if (!r.titulo) r.titulo = negrito || (solto[0]?.length <= 100 ? solto[0] : '');
+  const noTitulo = r.titulo.match(/\s*\(((?:1[0-9]|20)\d{2})\)/);
+  if (noTitulo) { r.ano ||= Number(noTitulo[1]); r.titulo = r.titulo.replace(noTitulo[0], '').trim(); }
+  r.descricao = (desc.length ? desc : solto.filter(x => x.length > 80 && x !== r.titulo)).join(' ').slice(0, 2000);
+  return r;
+}
+async function descricaoDoLivro(chave) {
+  try {
+    const r = await fetch('https://openlibrary.org' + chave + '.json', { headers: UA, signal: AbortSignal.timeout(8000) });
+    const d = (await r.json()).description;
+    return String(d?.value || d || '').slice(0, 2000);
+  } catch { return ''; }
+}
+
 // Analisa UM link + texto colado e devolve o que preencher.
 // Nunca lança erro pra fora: problema vira motivo no relatório.
 async function analisar({ link, textoColado = '', atual = {} }) {
@@ -194,11 +236,11 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   if (drive?.erro) motivos.push('link do Drive não abriu (' + drive.erro +
     ') — conferir "qualquer pessoa com o link"');
   const nomeDrive = drive?.name || '';
-  const tituloPista = limparTitulo(nomeDrive) ||
-    limparTitulo(String(textoColado).split('\n')[0] || '') ||
+  const msg = lerMensagem(textoColado);
+  const tituloPista = limparTitulo(msg.titulo) || limparTitulo(nomeDrive) ||
     atual.titulo || '';
   const pista = [textoColado, nomeDrive, link].join('\n');
-  const anoPista = anoDaPista(pista);
+  const anoPista = msg.ano || anoDaPista(nomeDrive);
   const cat = pontuarCategoria(pista);
   const idi = idiomaDaPista(pista);
 
@@ -249,14 +291,16 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   if (idi.idioma && (vazio('idioma') || atual.idiomaRobo))
     preencher.idioma = idi.idioma;
 
-  const linhas = String(textoColado).split('\n').map(x => x.trim()).filter(Boolean);
-  const tituloMsg = (linhas.find(x => /\*[^*]+\*/.test(x)) || '').replace(/[*_📚📖📂>]/g, '').trim();
-  const autorMsg = (linhas.find(x => /^_[^_]+_$/.test(x)) || '').replace(/_/g, '').trim();
-  const iSobre = linhas.findIndex(x => /SOBRE/i.test(x));
-  const descMsg = iSobre >= 0 ? linhas.slice(iSobre + 1).filter(x => !/https?:\/\//.test(x) && !/^📂/.test(x) && !/^>/.test(x)).join(' ').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim() : '';
-  if (vazio('titulo') && !preencher.titulo && tituloMsg) preencher.titulo = tituloMsg;
-  if (vazio('descricao') && !preencher.descricao && descMsg) preencher.descricao = descMsg.slice(0, 2000);
-  if (autorMsg) preencher.autor = autorMsg;
+  if (vencedor?.chave && !msg.descricao && !preencher.descricao && vazio('descricao')) {
+    const d = await descricaoDoLivro(vencedor.chave);
+    if (d) preencher.descricao = d;
+  }
+  // O que veio na mensagem vale mais que o que o robô achou na internet
+  if (vazio('titulo') && msg.titulo) preencher.titulo = msg.titulo;
+  if (vazio('titulo') && !preencher.titulo && tituloPista) preencher.titulo = tituloPista;
+  if (vazio('descricao') && msg.descricao) preencher.descricao = msg.descricao;
+  if (msg.ano) preencher.ano = msg.ano;
+  if (msg.autor) preencher.autor = msg.autor;
   const morto = !!drive?.erro;
   return {
     preencher, driveId, driveTipo, nomeDrive, textoColado,
@@ -271,3 +315,4 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   };
 }
 module.exports.analisar = analisar;
+module.exports.lerMensagem = lerMensagem;
