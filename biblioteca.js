@@ -279,6 +279,11 @@ categorias.forEach(([nome, icone]) => {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.aba === 'config') return abrirConfig();
   aba = b.dataset.aba;
+  if (aba === 'inicio') {
+    categoria = ''; $('busca').value = '';
+    [...$('cats').children].forEach(x => x.classList.remove('on'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   $('titulo').firstChild.textContent = aba === 'favoritos' ? '⭐ Favoritos'
     : aba === 'biblioteca' ? '📚 Minha Biblioteca' : '⭐ Mais Populares';
