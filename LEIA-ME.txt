@@ -1,0 +1,4 @@
+DIAMANTE MANGÁ - TELA DE LOGIN
+1. No celular, abra o app de arquivos e extraia o ZIP.
+2. Abra o index.html no Chrome. Mantenha a pasta "img" junto dele.
+3. Para ligar os botões, edite o arquivo botoes.js (parte "LIGUE OS BOTÕES AQUI").

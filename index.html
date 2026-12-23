@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diamante Mangá</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="mail" viewBox="0 0 24 24"><path fill="currentColor" d="M2 5h20v14H2z"/><path fill="none" stroke="#08103a" stroke-width="1.6" d="m2 6 10 8 10-8"/></symbol>
+ <symbol id="lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" d="M7 11V7a5 5 0 0 1 10 0v4"/><rect x="4" y="10" width="16" height="12" rx="2" fill="currentColor"/><path stroke="#08103a" stroke-width="2.4" d="M12 14v4"/></symbol>
+</svg>
+<main>
+ <img class="topo" src="img/topo.jpg" alt="Diamante Mangá, sua biblioteca inteligente, com a assistente Cristal IA">
+
+ <form class="painel" id="form" novalidate>
+  <h1><svg><use href="#lock"/></svg>Acesse sua conta</h1>
+  <p class="sub">Entre para continuar sua jornada!</p>
+  <label class="campo"><svg><use href="#mail"/></svg>
+   <input id="email" type="email" placeholder="E-mail" aria-label="E-mail" autocomplete="email"></label>
+  <label class="campo"><svg><use href="#lock"/></svg>
+   <input id="senha" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password">
+   <button type="button" id="olho" aria-label="Mostrar senha">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path id="risco" d="M4 21 20 3"/></svg></button></label>
+  <p id="aviso" role="status"></p>
+  <button class="entrar" type="submit">
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M10 3h10v18H10M2 12h13m-4-5 5 5-5 5"/></svg>ENTRAR</button>
+  <div class="ou">OU</div>
+  <button class="criar" type="button" id="criar">
+   <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="7" r="4.5"/><path d="M1 21c0-11 16-11 16 0zM18 7h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></svg>Criar minha conta</button>
+ </form>
+
+ <ul class="faixa">
+  <li><b>📖</b>Mangás<br>HQs</li>
+  <li><b>🎬</b>Filmes<br>Séries</li>
+  <li><b>📚</b>Livros<br>e muito mais!</li>
+  <li><b>✅</b>Seguro<br>e Confiável</li>
+ </ul>
+
+ <footer><img src="img/diamante.jpg" alt=""><p><strong>Diamante Mangá</strong>Conhecimento, diversão e imaginação em um só lugar!</p></footer>
+</main>
+<script src="botoes.js"></script>
+</body>
+</html>
