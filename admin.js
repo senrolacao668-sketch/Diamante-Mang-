@@ -9,7 +9,7 @@ async function api(rota, metodo = 'GET', dados) {
   } catch { avisar('Não consegui falar com o servidor.'); }
 }
 const CONTEUDOS = '/api/admin/conteudos';
-let capa = '', editando = null, tempo;
+let capa = '', capaUrl = '', ano = null, autor = '', roboInfo = null, editando = null, tempo;
 
 function avisar(t) {
   $('aviso').textContent = t;
@@ -23,18 +23,20 @@ function el(tag, classe, texto) {
   return e;
 }
 function mostrarCapa() {
-  $('previa').style.backgroundImage = capa ? `url("${capa}")` : '';
-  $('previa').firstChild.textContent = capa ? '' : '🖼️ Toque para selecionar uma capa';
+  const img = capa || capaUrl;
+  $('previa').style.backgroundImage = img ? `url("${img}")` : '';
+  $('previa').firstChild.textContent = img ? '' : '🖼️ Toque para selecionar uma capa';
 }
 async function guardar(status) {
-  const link = $('link').value.trim(), titulo = $('titulo').value.trim();
+  const textoColado = $('link').value.trim();
+  const link = (textoColado.match(/https?:\/\/[^\s<>"']+/) || [''])[0].replace(/[),.;]+$/, ''), titulo = $('titulo').value.trim();
   if (!/^https?:\/\/\S+$/i.test(link)) return avisar('Cole um link que comece com http.');
   if (status === 'Publicado' && !titulo) return avisar('Escreva o título antes de publicar.');
   const item = { link, titulo, descricao: $('descricao').value.trim(),
-    capa, categoria: $('categoria').value, idioma: $('idioma').value, status };
+    capa, capaUrl, textoColado, ano, autor, robo: roboInfo, categoria: $('categoria').value, idioma: $('idioma').value, status };
   if (!await api(editando ? `${CONTEUDOS}/${editando}` : CONTEUDOS, editando ? 'PUT' : 'POST', item)) return;
   ['link','titulo','descricao','capa'].forEach(i => $(i).value = '');
-  capa = ''; editando = null; mostrarCapa(); mostrar();
+  capa = ''; capaUrl = ''; ano = null; autor = ''; roboInfo = null; editando = null; mostrarCapa(); mostrar();
   avisar(status === 'Publicado' ? 'Publicado na aba do usuário.' : 'Enviado. Falta você confirmar na lista.');
 }
 function linha(caixa, filhos, botoes) {
@@ -86,24 +88,31 @@ $('capa').onchange = e => {
   };
   img.src = URL.createObjectURL(arquivo);
 };
-// Robô da capa: cola o link, aperta e ele preenche título, descrição e capa
-const puxar = document.createElement('button');
-puxar.textContent = '🔎 Puxar capa e descrição';
-puxar.className = 'ouro';
-puxar.onclick = async () => {
-  const link = $('link').value.trim();
-  if (!link) return avisar('Cole o link primeiro.');
-  puxar.disabled = true; puxar.textContent = '🔎 Buscando...';
-  const d = await api('/api/admin/puxar', 'POST', { link, categoria: $('categoria').value });
-  puxar.disabled = false; puxar.textContent = '🔎 Puxar capa e descrição';
-  if (!d) return;
-  if (d.titulo) $('titulo').value = d.titulo;
-  if (d.descricao) $('descricao').value = d.descricao;
-  if (d.capa) { capa = d.capa; mostrarCapa(); }
-  avisar(d.capa ? `Capa e descrição puxadas (${d.fonte}). Confira e publique.` : 'Achei o título, mas sem capa. Confira os campos.');
+// Robô automático: colou, ele analisa e preenche sozinho (sem botão)
+let roboTimer;
+async function roboAoColar() {
+  const texto = $('link').value.trim();
+  if (!/https?:\/\//.test(texto)) return;
+  avisar('🤖 Robô lendo o link...');
+  const r = await api('/api/admin/robo/analisar', 'POST', { texto,
+    atual: { titulo: $('titulo').value, descricao: $('descricao').value, temCapa: !!capa } });
+  const item = r?.itens?.[0]; if (!item) return;
+  const p = item.preencher || {};
+  if (p.titulo && !$('titulo').value) $('titulo').value = p.titulo;
+  if (p.descricao && !$('descricao').value) $('descricao').value = p.descricao;
+  if (p.categoria) $('categoria').value = p.categoria;
+  if (p.idioma) $('idioma').value = p.idioma;
+  if (p.capaUrl && !capa) { capaUrl = p.capaUrl; mostrarCapa(); }
+  ano = p.ano || ano; autor = p.autor || autor; roboInfo = item.robo;
+  avisar(item.robo?.prova ? '🤖 ' + item.robo.prova : '🤖 Não achei com certeza — sem travar, confira os campos.');
+}
+$('link').addEventListener('paste', () => { clearTimeout(roboTimer); roboTimer = setTimeout(roboAoColar, 400); });
+$('link').addEventListener('input', () => { clearTimeout(roboTimer); roboTimer = setTimeout(roboAoColar, 1200); });
+$('recolher').onclick = () => {
+  const aberto = $('link').rows > 1;
+  $('link').rows = aberto ? 1 : 4;
+  $('recolher').textContent = aberto ? '🔻 Abrir' : '🔻 Recolher';
 };
-$('enviar').after(puxar);
-
 mostrar();
 
 // Volta para a biblioteca sem digitar endereço

@@ -7,6 +7,7 @@ if (!MONGODB_URI || !ADMIN_SENHA || !SESSION_SECRET) {
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
+const robo = require('./robo');
 const { Readable } = require('stream'), { pipeline } = require('stream/promises');
 let conteudos, usuarios;
 
@@ -88,7 +89,7 @@ app.patch('/api/pedidos/:email', soAdmin, async (req, res) => {
 });
 
 // Conteúdos
-const saida = ({ _id, temCapa, versao, capaDados, ...c }) => ({ ...c, id: String(_id), capa: temCapa ? `/api/capa/${_id}?v=${versao}` : '' });
+const saida = ({ _id, temCapa, versao, capaDados, ...c }) => ({ ...c, id: String(_id), capa: temCapa ? `/api/capa/${_id}?v=${versao}` : (c.capaUrl || '') });
 const listar = filtro => conteudos.find(filtro, { projection: { capaDados: 0 } }).sort({ _id: -1 }).toArray();
 const id = req => ObjectId.isValid(req.params.id) ? new ObjectId(req.params.id) : null;
 function montar(b = {}) {
@@ -98,8 +99,22 @@ function montar(b = {}) {
   c.status = c.status === 'Publicado' ? 'Publicado' : 'Aguardando confirmação';
   c.titulo ||= 'Sem título';
   if (/^data:image\/jpeg;base64,/.test(b.capa)) Object.assign(c, { capaDados: b.capa.split(',')[1], temCapa: true, versao: Date.now() });
+  if (/^https:\/\//.test(b.capaUrl || '')) c.capaUrl = String(b.capaUrl).slice(0, 1000);
+  c.textoColado = String(b.textoColado || '').slice(0, 8000);
+  c.ano = Number(b.ano) || null; c.autor = String(b.autor || '').slice(0, 200);
+  if (b.robo && typeof b.robo === 'object') c.robo = b.robo;
   return c;
 }
+
+app.post('/api/admin/robo/analisar', soAdmin, async (req, res) => {
+  const texto = String(req.body?.texto || '').slice(0, 8000);
+  const links = robo.extrairLinks(texto);
+  if (!links.length) return res.json({ itens: [] });
+  const itens = [];
+  for (const link of links.slice(0, 5))
+    itens.push({ link, ...(await robo.analisar({ link, textoColado: texto, atual: req.body?.atual || {} })) });
+  res.json({ itens });
+});
 app.get('/api/conteudos', soLiberado, async (req, res) => res.json((await listar({ status: 'Publicado' })).map(saida)));
 app.get('/api/admin/conteudos', soAdmin, async (req, res) => res.json((await listar({})).map(saida)));
 app.post('/api/admin/conteudos', soAdmin, async (req, res) => {
