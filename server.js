@@ -8,6 +8,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
 const robo = require('./robo');
+const narracao = require('./narracao');
 const { Readable } = require('stream'), { pipeline } = require('stream/promises');
 let conteudos, usuarios;
 
@@ -71,6 +72,7 @@ app.post('/api/cadastro', limite, async (req, res) => {
   catch (e) { if (e.code === 11000) return res.status(409).json({ erro: 'Este e-mail já fez um pedido.' }); throw e; }
   res.json({ ok: true });
 });
+app.use('/api/narracao', narracao);
 app.post('/api/sair', (req, res) => { res.clearCookie('adm'); res.clearCookie('usr'); res.json({ ok: true }); });
 app.get('/api/eu', (req, res) => res.json({ admin: ehAdmin(req) }));
 app.post('/api/entrar', limite, async (req, res) => {

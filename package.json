@@ -1,7 +1,16 @@
 {
   "name": "diamante-manga",
   "version": "1.0.0",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "bcryptjs": "^3.0.2", "express": "^5.1.0", "mongodb": "^6.16.0" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "express": "^5.1.0",
+    "mongodb": "^6.16.0",
+    "@andresaya/edge-tts": "^1.9.0"
+  }
 }

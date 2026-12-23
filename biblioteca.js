@@ -123,7 +123,99 @@ function aoLer(item) {
   else avisar('Este conteúdo está sem link.');
 }
 // ===== fim do leitor =====
-function aoOuvir(item) { avisar('A narração com IA ainda não está ligada.'); }
+
+// ===== narração (pacote da Turquesa: Edge TTS, sem chave) =====
+const Narracao = (() => {
+  let pedacos = [], indice = 0, tocando = false, audio = null, urlAtual = null;
+  let voz = localStorage.getItem('vozNarracao') || 'pt-BR-FranciscaNeural';
+  function fatiar(texto) {
+    const limpo = String(texto || '').replace(/\s+/g, ' ').trim();
+    const frases = limpo.match(/[^.!?…]+[.!?…]+["”']?\s*|[^.!?…]+$/g) || [];
+    const partes = []; let atual = '';
+    for (const f of frases) {
+      if ((atual + f).length > 900 && atual) { partes.push(atual.trim()); atual = ''; }
+      atual += f;
+    }
+    if (atual.trim()) partes.push(atual.trim());
+    return partes;
+  }
+  async function buscarAudio(texto) {
+    const r = await fetch('/api/narracao', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texto, voz }) });
+    if (!r.ok) throw new Error('narracao ' + r.status);
+    return URL.createObjectURL(await r.blob());
+  }
+  async function tocarPedaco() {
+    if (!tocando || indice >= pedacos.length) { tocando = false; return; }
+    try {
+      urlAtual = await buscarAudio(pedacos[indice]);
+      audio = new Audio(urlAtual);
+      audio.onended = () => { URL.revokeObjectURL(urlAtual); indice++; tocarPedaco(); };
+      audio.onerror = () => { tocando = false; };
+      await audio.play();
+    } catch { tocando = false; avisar('A voz não respondeu, tenta de novo.'); }
+  }
+  return {
+    definirVoz(v) { voz = v; localStorage.setItem('vozNarracao', v); },
+    vozAtual() { return voz; },
+    ouvir(texto) { pedacos = fatiar(texto); indice = 0; tocando = true; tocarPedaco(); },
+    pausar() { tocando = false; if (audio) audio.pause(); },
+    continuar() { tocando = true;
+      if (audio && audio.paused && indice < pedacos.length) audio.play(); else tocarPedaco(); },
+    parar() { tocando = false; indice = 0; if (audio) { audio.pause(); audio = null; } },
+  };
+})();
+async function textoDoEpub(item) {
+  const r = await fetch('/api/leitor/' + item.id);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.tipo !== 'epub') return null;
+  await script('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+  const resp = await fetch('/api/epub/' + item.id);
+  if (!resp.ok) throw new Error('epub');
+  const zip = await JSZip.loadAsync(await resp.arrayBuffer());
+  const nomes = Object.keys(zip.files).filter(n => /\.(x?html?)$/i.test(n)).sort();
+  let texto = '';
+  for (const n of nomes.slice(0, 30)) {
+    const html = await zip.files[n].async('string');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    texto += ' ' + (doc.body ? doc.body.textContent : '');
+    if (texto.length > 60000) break;
+  }
+  return texto.replace(/\s+/g, ' ').trim();
+}
+async function aoOuvir(item) {
+  avisar('Preparando a narração...');
+  let texto = null;
+  try { texto = await textoDoEpub(item); } catch {}
+  if (!texto) return avisar('Por enquanto a narração é nos livros EPUB. PDF chega na próxima frente.');
+  const fundo = el('div');
+  fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;display:flex;align-items:center;justify-content:center;padding:18px';
+  const caixa = el('div');
+  caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:420px;color:#fff;text-align:center';
+  caixa.append(el('h2', '', '🎧 ' + item.titulo));
+  const sel = el('select');
+  [['pt-BR-FranciscaNeural','Francisca (Brasil)'],['pt-BR-AntonioNeural','Antonio (Brasil)'],
+   ['pt-PT-RaquelNeural','Raquel (Portugal)'],['pt-PT-DuarteNeural','Duarte (Portugal)']]
+   .forEach(([v,n]) => { const o = el('option','',n); o.value = v; sel.append(o); });
+  sel.value = Narracao.vozAtual();
+  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;margin:10px 0';
+  sel.onchange = () => Narracao.definirVoz(sel.value);
+  caixa.append(sel);
+  const linha = el('div'); linha.style.cssText = 'display:flex;gap:8px';
+  const btn = (t, fn) => { const b = el('button','',t);
+    b.style.cssText = 'flex:1;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
+    b.onclick = fn; linha.append(b); };
+  btn('▶ Ouvir', () => Narracao.ouvir(texto));
+  btn('⏸ Pausar', () => Narracao.pausar());
+  btn('⏵ Continuar', () => Narracao.continuar());
+  caixa.append(linha);
+  const fechar = el('button','','Fechar');
+  fechar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px';
+  fechar.onclick = () => { Narracao.parar(); fundo.remove(); };
+  caixa.append(fechar); fundo.append(caixa); document.body.append(fundo);
+}
+
 function aoMicrofone() { avisar('A pesquisa por voz ainda não está ligada.'); }
 // ======================
 
