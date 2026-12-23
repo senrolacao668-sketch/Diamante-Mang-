@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Diamante Mangá - Administrador</title><link rel="stylesheet" href="/admin.css"></head>
+<title>Diamante Mangá - Administrador</title><link rel="stylesheet" href="/admin.css"><link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0b1e6e">
+<link rel="icon" href="/img/icon-192.png">
+<link rel="apple-touch-icon" href="/img/icon-192.png">
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');</script>
+</head>
 <body><main><img class="topo" src="/img/admin.jpg" alt="Diamante Mangá">
 <section class="dourado"><form id="f"><label for="senha">🔒 Senha do administrador</label>
 <input id="senha" type="password" autocomplete="current-password" required><button class="ouro">Entrar</button></form></section>

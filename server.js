@@ -46,7 +46,7 @@ function limite(req, res, next) {
 // Telas (só os arquivos listados são públicos)
 const arq = nome => (req, res) => res.sendFile(nome, { root: __dirname });
 app.use('/img', express.static(__dirname + '/img'));
-for (const f of ['style.css', 'botoes.js', 'biblioteca.css', 'biblioteca.js', 'admin.css', 'admin.js', 'entrada-admin.js'])
+for (const f of ['style.css', 'botoes.js', 'biblioteca.css', 'biblioteca.js', 'admin.css', 'admin.js', 'entrada-admin.js', 'manifest.json', 'sw.js'])
   app.get('/' + f, arq(f));
 app.get(['/', '/index.html'], arq('index.html'));
 app.get('/biblioteca.html', async (req, res) => await ehLiberado(req) ? arq('biblioteca.html')(req, res) : res.redirect('/'));
