@@ -9,7 +9,7 @@ async function api(rota, metodo = 'GET', dados) {
   } catch { avisar('Não consegui falar com o servidor.'); }
 }
 const CONTEUDOS = '/api/admin/conteudos';
-let capa = '', capaUrl = '', ano = null, autor = '', roboInfo = null, editando = null, tempo;
+let capa = '', capaUrl = '', autor = '', roboInfo = null, editando = null, tempo;
 
 function avisar(t) {
   $('aviso').textContent = t;
@@ -33,10 +33,10 @@ async function guardar(status) {
   if (!/^https?:\/\/\S+$/i.test(link)) return avisar('Cole um link que comece com http.');
   if (status === 'Publicado' && !titulo) return avisar('Escreva o título antes de publicar.');
   const item = { link, titulo, descricao: $('descricao').value.trim(),
-    capa, capaUrl, textoColado, ano, autor, robo: roboInfo, categoria: $('categoria').value, idioma: $('idioma').value, status };
+    capa, capaUrl, textoColado, ano: $('ano').value, autor, robo: roboInfo, categoria: $('categoria').value, idioma: $('idioma').value, status };
   if (!await api(editando ? `${CONTEUDOS}/${editando}` : CONTEUDOS, editando ? 'PUT' : 'POST', item)) return;
-  ['link','titulo','descricao','capa'].forEach(i => $(i).value = '');
-  capa = ''; capaUrl = ''; ano = null; autor = ''; roboInfo = null; editando = null; mostrarCapa(); mostrar();
+  ['link','titulo','descricao','capa','ano'].forEach(i => $(i).value = '');
+  capa = ''; capaUrl = ''; autor = ''; roboInfo = null; editando = null; mostrarCapa(); mostrar();
   avisar(status === 'Publicado' ? 'Publicado na aba do usuário.' : 'Enviado. Falta você confirmar na lista.');
 }
 function linha(caixa, filhos, botoes) {
@@ -56,7 +56,8 @@ async function mostrar() {
     const img = el('img'); img.src = c.capa || 'img/diamante.jpg'; img.alt = '';
     const botoes = [
       ['Editar', '', () => {
-        editando = c.id; capa = c.capa;
+        editando = c.id; capa = c.capa; capaUrl = ''; autor = c.autor || ''; roboInfo = c.robo || null;
+        $('ano').value = c.ano || '';
         ['link','titulo','descricao','categoria','idioma'].forEach(i => $(i).value = c[i]);
         mostrarCapa(); scrollTo(0, 0);
       }],
@@ -102,7 +103,7 @@ async function roboAoColar() {
   if (p.categoria) $('categoria').value = p.categoria;
   if (p.idioma) $('idioma').value = p.idioma;
   if (p.capaUrl && !capa) { capaUrl = p.capaUrl; mostrarCapa(); }
-  ano = p.ano || ano; autor = p.autor || autor; roboInfo = item.robo;
+  if (p.ano && !$('ano').value) $('ano').value = p.ano; autor = p.autor || autor; roboInfo = item.robo;
   avisar(item.robo?.prova ? '🤖 ' + item.robo.prova : '🤖 Não achei com certeza — sem travar, confira os campos.');
 }
 $('link').addEventListener('paste', () => { clearTimeout(roboTimer); roboTimer = setTimeout(roboAoColar, 400); });
