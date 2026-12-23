@@ -87,3 +87,9 @@ $('capa').onchange = e => {
   img.src = URL.createObjectURL(arquivo);
 };
 mostrar();
+
+// Volta para a biblioteca sem digitar endereço
+const voltar = document.createElement('a');
+voltar.href = '/biblioteca.html'; voltar.textContent = '📚 Biblioteca';
+voltar.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99;background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;padding:10px 14px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:14px';
+document.body.appendChild(voltar);

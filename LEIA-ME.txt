@@ -10,14 +10,14 @@ Start Command:  npm start
 
 3) VARIÁVEIS (Environment)
 MONGODB_URI     = sua connection string do Atlas (com a senha do banco)
-ADMIN_SENHA     = a senha do administrador (escolha uma nova e forte)
+ADMIN_EMAIL     = o e-mail do administrador (login na tela inicial)
+ADMIN_SENHA     = a senha do administrador (a mesma do login)
 SESSION_SECRET  = um texto aleatório longo (40 ou mais caracteres)
 
 4) TESTE, NESTA ORDEM
-a. Abra seu-site.onrender.com/admin e entre com a senha.
-b. Na tela inicial, preencha e-mail e senha (mínimo 6) e toque em Criar minha conta.
-c. No admin, toque em Atualizar e depois em Liberar.
-d. Entre com esse e-mail e senha.
+a. Na tela inicial, entre com o e-mail e a senha do administrador (botão ENTRAR).
+b. Na biblioteca, toque em Administrador para ir ao painel; no painel, toque em Biblioteca para voltar.
+c. Para usuário comum: Criar minha conta na tela inicial, liberar no painel e entrar.
 e. No admin, publique um conteúdo com capa e veja na biblioteca.
 f. Edite e exclua esse conteúdo.
 

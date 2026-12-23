@@ -97,3 +97,12 @@ fetch(API).then(r => {
   return r.ok ? r.json() : Promise.reject();
 }).then(d => { conteudos = d; mostrar(); })
   .catch(() => avisar('Não foi possível carregar os conteúdos.'));
+
+// Administrador logado: atalho para o painel, sem digitar /admin
+fetch('/api/eu').then(r => r.json()).then(d => {
+  if (!d.admin) return;
+  const a = document.createElement('a');
+  a.href = '/admin'; a.textContent = '⚙ Administrador';
+  a.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99;background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;padding:10px 14px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:14px';
+  document.body.appendChild(a);
+}).catch(() => {});

@@ -1,6 +1,6 @@
 const express = require('express'), bcrypt = require('bcryptjs'), crypto = require('crypto');
 const { MongoClient, ObjectId } = require('mongodb');
-const { MONGODB_URI, ADMIN_SENHA, SESSION_SECRET, PORT = 3000 } = process.env;
+const { MONGODB_URI, ADMIN_EMAIL, ADMIN_SENHA, SESSION_SECRET, PORT = 3000 } = process.env;
 if (!MONGODB_URI || !ADMIN_SENHA || !SESSION_SECRET) {
   console.error('Faltam variáveis: MONGODB_URI, ADMIN_SENHA, SESSION_SECRET'); process.exit(1);
 }
@@ -60,12 +60,19 @@ app.post('/api/cadastro', limite, async (req, res) => {
   const { email, senha } = credenciais(req);
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 200) return res.status(400).json({ erro: 'E-mail inválido.' });
   if (senha.length < 6 || senha.length > 72) return res.status(400).json({ erro: 'A senha precisa ter de 6 a 72 caracteres.' });
+  if (ADMIN_EMAIL && email === ADMIN_EMAIL.trim().toLowerCase()) return res.status(409).json({ erro: 'Este e-mail é do administrador. Use o botão ENTRAR.' });
   try { await usuarios.insertOne({ _id: email, hash: await bcrypt.hash(senha, 10), status: 'Aguardando' }); }
   catch (e) { if (e.code === 11000) return res.status(409).json({ erro: 'Este e-mail já fez um pedido.' }); throw e; }
   res.json({ ok: true });
 });
+app.get('/api/eu', (req, res) => res.json({ admin: ehAdmin(req) }));
 app.post('/api/entrar', limite, async (req, res) => {
   const { email, senha } = credenciais(req);
+  // Administrador: um login só, com acesso às três abas
+  if (ADMIN_EMAIL && email === ADMIN_EMAIL.trim().toLowerCase() && igual(senha, ADMIN_SENHA)) {
+    entrar(res, 'adm', {}); entrar(res, 'usr', { email, admin: true });
+    return res.json({ ok: true, admin: true });
+  }
   const u = await usuarios.findOne({ _id: email });
   if (!u || !(await bcrypt.compare(senha, u.hash))) return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
   if (u.status !== 'Liberado') return res.status(403).json({ erro: u.status === 'Rejeitado' ? 'Acesso não aprovado.' : 'Aguarde a aprovação do administrador.' });
