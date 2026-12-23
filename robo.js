@@ -211,6 +211,8 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     await tentar(() => buscarMangaDex(tituloPista));
     if (!escolher(candidatos, tituloPista, anoPista))
       await tentar(() => buscarAniList(tituloPista, 'MANGA'));
+    if (!escolher(candidatos, tituloPista, anoPista))
+      await tentar(() => buscarOpenLibrary(tituloPista));
   } else if (cat.categoria === 'Livros') {
     await tentar(() => buscarOpenLibrary(tituloPista));
   } else if (!cat.categoria) {
@@ -247,10 +249,10 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   const tituloMsg = (linhas.find(x => /\*[^*]+\*/.test(x)) || '').replace(/[*_📚📖📂>]/g, '').trim();
   const autorMsg = (linhas.find(x => /^_[^_]+_$/.test(x)) || '').replace(/_/g, '').trim();
   const iSobre = linhas.findIndex(x => /SOBRE/i.test(x));
-  const descMsg = iSobre >= 0 ? linhas.slice(iSobre + 1).filter(x => !/https?:\/\//.test(x) && !/^📂/.test(x)).join(' ').trim() : '';
+  const descMsg = iSobre >= 0 ? linhas.slice(iSobre + 1).filter(x => !/https?:\/\//.test(x) && !/^📂/.test(x) && !/^>/.test(x)).join(' ').replace(/[*_]/g, '').replace(/\s+/g, ' ').trim() : '';
   if (vazio('titulo') && !preencher.titulo && tituloMsg) preencher.titulo = tituloMsg;
   if (vazio('descricao') && !preencher.descricao && descMsg) preencher.descricao = descMsg.slice(0, 2000);
-  if (vazio('autor') && !preencher.autor && autorMsg) preencher.autor = autorMsg;
+  if (autorMsg) preencher.autor = autorMsg;
   const morto = !!drive?.erro;
   return {
     preencher, driveId, driveTipo, nomeDrive, textoColado,
