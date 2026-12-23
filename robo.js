@@ -175,7 +175,7 @@ function escolher(candidatos, tituloPista, anoPista) {
   for (const c of candidatos) {
     const nota = Math.max(...c.titulos.map(t => parecido(t, tituloPista)), 0);
     const anoOk = !anoPista || !c.ano || Math.abs(c.ano - anoPista) <= 1;
-    if (nota >= 0.8 && anoOk && (!melhor || nota > melhor.nota))
+    if (nota >= 0.8 && anoOk && (!melhor || nota + (c.capaUrl ? 0.05 : 0) > melhor.nota + (melhor.capaUrl ? 0.05 : 0)))
       melhor = { ...c, nota };
   }
   return melhor;
@@ -221,7 +221,11 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   }
   // Filmes/Séries: sem fonte externa por enquanto (decisão do Mestre).
 
-  const vencedor = escolher(candidatos, tituloPista, anoPista);
+  let vencedor = escolher(candidatos, tituloPista, anoPista);
+  if (vencedor && !vencedor.capaUrl) {
+    const comCapa = candidatos.find(c => c.capaUrl && (parecido(c.titulo, tituloPista) >= 0.4 || (c.autor && vencedor.autor && norm(c.autor) === norm(vencedor.autor))));
+    if (comCapa) vencedor = { ...vencedor, capaUrl: comCapa.capaUrl };
+  }
   if (!vencedor && tituloPista)
     motivos.push('nenhuma fonte casou com certeza: "' + tituloPista + '"');
 

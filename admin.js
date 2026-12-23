@@ -110,7 +110,7 @@ $('link').addEventListener('input', () => { clearTimeout(roboTimer); roboTimer =
 $('recolher').onclick = () => {
   const aberto = $('link').rows > 1;
   $('link').rows = aberto ? 1 : 4;
-  $('recolher').textContent = aberto ? '🔻 Abrir' : '🔻 Recolher';
+  $('recolher').textContent = aberto ? '🔻' : '🔺';
 };
 mostrar();
 
