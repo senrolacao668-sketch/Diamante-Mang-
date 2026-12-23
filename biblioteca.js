@@ -288,14 +288,7 @@ function abrirConfig() {
   const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;overflow:auto;padding:18px';
   const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:440px;margin:auto;color:#fff';
   caixa.append(el('h2', '', '⚙️ Configurações'));
-  caixa.append(el('p', '', 'Idioma da narração e tradução:'));
-  const sel = el('select');
-  ['Português','Inglês','Espanhol','Japonês'].forEach(i => { const o = el('option', '', i); o.value = i; sel.append(o); });
-  sel.value = localStorage.getItem('dm-idioma') || 'Português';
-  sel.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;color:#111;background:#fff';
-  sel.onchange = () => { localStorage.setItem('dm-idioma', sel.value); avisar('Idioma salvo: ' + sel.value); };
-  caixa.append(sel);
-  caixa.append(el('p', '', '🎙️ Voz do narrador — aperta o play para ouvir e escolhe a sua:'));
+  caixa.append(el('p', '', '🎙️ Escolha seu narrador:'));
   const vozes = [
     ['pt-BR-FranciscaNeural', 'Francisca', 'Português do Brasil (BR)'],
     ['pt-BR-AntonioNeural', 'Antonio', 'Português do Brasil (BR)'],
