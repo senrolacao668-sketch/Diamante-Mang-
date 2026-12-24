@@ -10,6 +10,11 @@ const VOZES = {
   'pt-PT-DuarteNeural':    { nome: 'Duarte (Portugal)',   genero: 'masculina' },
   'pt-PT-RaquelNeural':    { nome: 'Raquel (Portugal)',   genero: 'feminina'  },
 };
+Object.assign(VOZES, {
+  'pt-BR-ThalitaMultilingualNeural': { nome: 'Thalita (Brasil)', genero: 'feminina' },
+  'en-US-AvaMultilingualNeural':     { nome: 'Ava (multilíngue)', genero: 'feminina' },
+  'en-US-AndrewMultilingualNeural':  { nome: 'Andrew (multilíngue)', genero: 'masculina' },
+});
 const VOZ_PADRAO = 'pt-BR-FranciscaNeural';
 const MAX_CARACTERES = 1200;                 // um pedaco por chamada
 const TETO_DIA = parseInt(process.env.NARRACAO_TETO_DIA || '3000', 10);

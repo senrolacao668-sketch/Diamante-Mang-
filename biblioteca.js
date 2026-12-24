@@ -359,6 +359,9 @@ function abrirConfig() {
     ['pt-BR-AntonioNeural', 'Antonio', 'Português do Brasil (BR)'],
     ['pt-PT-RaquelNeural', 'Raquel', 'Português de Portugal (PT)'],
     ['pt-PT-DuarteNeural', 'Duarte', 'Português de Portugal (PT)'],
+    ['pt-BR-ThalitaMultilingualNeural', 'Thalita', 'Português do Brasil, nova'],
+    ['en-US-AvaMultilingualNeural', 'Ava', 'Multilíngue, fala português'],
+    ['en-US-AndrewMultilingualNeural', 'Andrew', 'Multilíngue, fala português'],
   ];
   vozes.forEach(([id, nome, origem]) => {
     const linha = el('div');
@@ -424,7 +427,6 @@ fetch('/api/eu').then(r => r.json()).then(d => {
   a.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99;background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;padding:10px 14px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:14px';
   document.body.appendChild(a);
 }).catch(() => {});
-
 
 // ===== visual dos cards pequenos e da ficha =====
 document.querySelector('.narra')?.remove(); // o idioma fica só nas Configurações
