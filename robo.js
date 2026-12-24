@@ -150,6 +150,24 @@ async function buscarAniList(titulo, tipo) { // tipo: 'MANGA' | 'ANIME'
   }));
 }
 
+
+async function buscarKitsu(titulo, tipo) { // tipo: 'manga' | 'anime' — substituta da AniList bloqueada
+  const url = 'https://kitsu.io/api/edge/' + tipo + '?page[limit]=5&filter[text]=' + encodeURIComponent(titulo);
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (j.data || []).map(m => {
+    const a = m.attributes || {};
+    const titulos = [a.canonicalTitle, a.titles?.en, a.titles?.en_jp].filter(Boolean);
+    return {
+      fonte: 'Kitsu', titulos, titulo: titulos[0] || '',
+      descricao: a.synopsis || '',
+      ano: a.startDate ? Number(a.startDate.slice(0, 4)) : null,
+      autor: '', capaUrl: a.posterImage?.large || a.posterImage?.medium || ''
+    };
+  });
+}
+
 async function buscarOpenLibrary(titulo, autor) {
   const q = encodeURIComponent(titulo + (autor ? ' ' + autor : ''));
   const url = 'https://openlibrary.org/search.json?limit=5' +
@@ -249,11 +267,11 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   let candidatos = [];
   const tentar = async fn => { try { candidatos.push(...await fn()); }
     catch { motivos.push('uma fonte não respondeu; seguiu sem ela'); } };
-  if (cat.categoria === 'Animes') await tentar(() => buscarAniList(tituloPista, 'ANIME'));
+  if (cat.categoria === 'Animes') await tentar(() => buscarKitsu(tituloPista, 'anime'));
   else if (cat.categoria === 'Mangá Anime' || cat.categoria === 'HQs') {
     await tentar(() => buscarMangaDex(tituloPista));
     if (!escolher(candidatos, tituloPista, anoPista))
-      await tentar(() => buscarAniList(tituloPista, 'MANGA'));
+      await tentar(() => buscarKitsu(tituloPista, 'manga'));
     if (!escolher(candidatos, tituloPista, anoPista))
       await tentar(() => buscarOpenLibrary(tituloPista));
   } else if (cat.categoria === 'Livros') {
@@ -269,6 +287,7 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     const curto = tituloPista.split(/\s[-–:]\s/)[0].trim();
     if (curto && curto !== tituloPista && curto.length >= 3) {
       await tentar(() => buscarMangaDex(curto));
+      await tentar(() => buscarKitsu(curto, 'manga'));
       await tentar(() => buscarOpenLibrary(curto));
       vencedor = escolher(candidatos, curto, anoPista);
     }
