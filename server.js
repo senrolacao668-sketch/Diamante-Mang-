@@ -286,5 +286,6 @@ app.post('/api/admin/puxar', soAdmin, async (req, res) => {
 new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
   conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios');
+  require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });
