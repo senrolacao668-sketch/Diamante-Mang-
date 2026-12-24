@@ -16,9 +16,30 @@
     }).catch(() => {});
   };
 
-  async function narrar({ item, filho, voltar }, admin) {
-    const area = moldura(filho ? filho.nome : item.titulo, () => abrirConteudo(item, filho, voltar));
-    area.textContent = 'Abrindo o gibi...';
+  // Troca a voz para o grupo escolhido (Brasil ou Portugal), sem reler a página
+  const GRUPOS = { br: { m: ['pt-BR-AntonioNeural', 'en-US-AndrewMultilingualNeural'], f: ['pt-BR-FranciscaNeural', 'pt-BR-ThalitaMultilingualNeural', 'en-US-AvaMultilingualNeural'] },
+    pt: { m: ['pt-PT-DuarteNeural'], f: ['pt-PT-RaquelNeural'] } };
+  function vozDoGrupo(voz, quem) {
+    const g = GRUPOS[localStorage.getItem('dm-vozes') === 'pt' ? 'pt' : 'br'];
+    const lista = /Antonio|Duarte|Andrew/.test(voz) ? g.m : g.f;
+    return lista[[...String(quem)].reduce((s, c) => s + c.charCodeAt(0), 0) % lista.length];
+  }
+
+  // Botão "Ouvir" da ficha: entra direto na narração dos balões
+  window.narrarBaloes = async (item, filho, voltar) => {
+    const area = moldura(filho ? filho.nome : item.titulo, voltar);
+    carregando(area, 'Abrindo o gibi…');
+    try {
+      const v = await (await fetch('/api/visao')).json();
+      if (!area.isConnected) return;
+      if (!v.pode) return area.textContent = 'A narração dos balões ainda não está liberada para a sua conta.';
+      narrar({ item, filho }, v.admin, voltar || fecharLeitor);
+    } catch { if (area.isConnected) area.textContent = 'Sem conexão. Tente de novo.'; }
+  };
+
+  async function narrar({ item, filho, voltar }, admin, sair) {
+    const area = moldura(filho ? filho.nome : item.titulo, sair || (() => abrirConteudo(item, filho, voltar)));
+    carregando(area, 'Abrindo o gibi…');
     const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
     const chave = `dm-baloes-${item.id}-${filho?.item || ''}`;
     let direcao = localStorage.getItem('dm-dir-' + item.id) || (/mang/i.test(item.categoria) ? 'rtl' : 'ltr');
@@ -35,8 +56,12 @@
     if (!area.isConnected) return;
     const faixa = () => { const d = el('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:space-around;align-items:center;gap:6px;padding:6px;background:#141b3d'; return d; };
     const folha = el('div'), texto = el('div'), paginas = faixa(), barra = faixa(), numero = el('b');
-    folha.style.cssText = 'flex:3;min-height:0;overflow:auto;background:#000';
-    texto.style.cssText = 'flex:2;min-height:0;overflow:auto;background:#fdf8ec;color:#1c1a17;padding:12px;font-size:17px;line-height:1.5';
+    const palco = el('div');
+    palco.style.cssText = 'flex:1;min-height:0;position:relative';
+    folha.style.cssText = 'position:absolute;inset:0;overflow:auto;background:#000;padding-bottom:40%';
+    // Texto transparente por cima: o desenho continua aparecendo atrás
+    texto.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:40%;overflow:auto;background:rgba(253,248,236,.45);color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff;padding:12px;font-size:17px;font-weight:600;line-height:1.5';
+    palco.append(folha, texto);
     let pagina = Math.min(Number(localStorage.getItem(chave + '-pag')) || 1, doc.numPages), pedido = 0, deNovo = false;
     const play = botaoLeitor('▶', () => Narracao.alternar());
     const vel = el('select');
@@ -53,7 +78,13 @@
     paginas.querySelectorAll('button').forEach(b => b.style.cssText += ';padding:8px 10px;font-size:13px;min-height:0;min-width:0;white-space:nowrap');
     barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
     area.style.cssText += ';display:flex;flex-direction:column';
-    area.replaceChildren(folha, texto, paginas, barra);
+    area.replaceChildren(palco, paginas, barra);
+    // Na primeira página, a tela de carregamento cobre o leitor até os balões chegarem
+    const capa = el('div');
+    capa.style.cssText = 'position:absolute;inset:0;z-index:2';
+    palco.append(capa);
+    let passo = carregando(capa, 'Lendo a página…');
+    const pronto = () => { capa.remove(); passo = null; };
 
     async function ir(n) {
       if (n < 1 || n > doc.numPages) return;
@@ -71,25 +102,28 @@
         if (meu !== pedido || !area.isConnected) return;
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
+        passo?.('Preparando os narradores…');
         const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
         const d = await r.json();
         if (meu !== pedido || !area.isConnected) return;
         if (!r.ok) throw new Error(d.erro);
+        if (!d.baloes.length) pronto();
         if (!d.baloes.length) return texto.textContent = 'Nenhum balão nesta página. Toque em Pág. ▶.';
         const falas = [];
         texto.replaceChildren(...d.baloes.map((b, k) => {
           const bloco = el('div'), quem = el('small', '', `${k + 1}. ${b.quem} · ${b.tipo}`), fala = el('span', '', b.texto);
           bloco.style.marginBottom = '10px'; quem.style.cssText = 'display:block;color:#6b4bb8;font-weight:700';
-          if (b.voz) fala.dataset.voz = b.voz;
+          if (b.voz) fala.dataset.voz = vozDoGrupo(b.voz, b.quem);
           fala.onclick = () => Narracao.ir(k);
           falas.push(fala); bloco.append(quem, fala);
           return bloco;
         }));
         Narracao.abrir(falas, chave, on => play.textContent = on ? '⏸' : '▶',
-          { inicio: 0, fim: () => ir(pagina + 1), antes: () => ir(pagina - 1) });
+          { inicio: 0, fim: () => ir(pagina + 1), antes: () => ir(pagina - 1), tocou: () => pronto() });
       } catch (e) {
         if (meu !== pedido) return;
+        pronto();
         texto.replaceChildren(el('p', '', e.message || 'Falhou.'), botaoLeitor('Tentar de novo', () => ir(n)));
       }
     }

@@ -125,6 +125,29 @@ function aoLer(item) {
 }
 // ===== fim do leitor =====
 
+// Tela de carregamento com a mascote. A porcentagem é uma estimativa por etapa
+let ultimoPct = 0, ultimoQuando = 0;
+function carregando(area, passo) {
+  const piso = t => /Preparando os/.test(t) ? 70 : /Lendo/.test(t) ? 40 : 8;
+  const tela = el('div'), nome = el('b', '', '💎 DIAMANTE MANGÁ'), titulo = el('b', '', 'Carregando sua narração…'),
+    rotulo = el('span', '', passo), trilho = el('div'), luz = el('div'), num = el('b');
+  tela.style.cssText = 'position:relative;height:100%;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 18px 20px;box-sizing:border-box;color:#fff;text-shadow:0 0 8px #000;background:#060a2a url(/img/carregando.jpg) center top/cover';
+  nome.style.cssText = 'position:absolute;top:8%;right:2%;width:33%;text-align:center;font-size:20px;color:#ffd21f';
+  titulo.style.cssText = 'font-size:19px;margin-top:auto';
+  trilho.style.cssText = 'position:relative;flex:none;width:100%;height:28px;border-radius:99px;border:2px solid #00c2ff;overflow:hidden;background:#060a2a';
+  luz.style.cssText = 'height:100%;background:repeating-linear-gradient(120deg,#00c2ff 0 12px,#2b6cff 12px 24px);transition:width .3s';
+  num.style.cssText = 'position:absolute;inset:0;text-align:center;line-height:28px';
+  trilho.append(luz, num); tela.append(nome, titulo, rotulo, trilho); area.replaceChildren(tela);
+  let pct = Math.max(piso(passo), Date.now() - ultimoQuando < 1500 ? ultimoPct : 0);
+  const pintar = () => { luz.style.width = pct + '%'; num.textContent = Math.round(pct) + '%'; ultimoPct = pct; ultimoQuando = Date.now(); };
+  pintar();
+  const relogio = setInterval(() => {
+    if (!tela.isConnected) return clearInterval(relogio);
+    pct += (95 - pct) * .03; pintar();
+  }, 300);
+  return novo => { rotulo.textContent = novo; pct = Math.max(pct, piso(novo)); pintar(); };
+}
+
 // ===== narração: abre o livro e marca o trecho que está sendo lido =====
 const Narracao = (() => {
   let trechos = [], i = 0, vez = 0, audio = null, prox = null, tocando = false, aoMudar = () => {}, chave = '', borda = {};
@@ -151,7 +174,8 @@ const Narracao = (() => {
       audio = new Audio(url);
       audio.onended = () => { if (i + 1 < trechos.length) { i++; tocar(); } else { tocando = false; aoMudar(false); borda.fim?.(); } };
       await audio.play();
-    } catch { if (minha === vez) { prox = null; tocando = false; aoMudar(false); avisar('A voz não respondeu. Toque em ▶ de novo.'); } }
+      borda.tocou?.();
+    } catch { if (minha === vez) { borda.tocou?.(); prox = null; tocando = false; aoMudar(false); avisar('A voz não respondeu. Toque em ▶ de novo.'); } }
   }
   return {
     definirVoz(v) { voz = v; prox = null; localStorage.setItem('vozNarracao', v); },
@@ -264,22 +288,26 @@ async function ouvirPdf(area, url, chave) {
   }
   await ir(pagina, 1, 0, null); // continua de onde parou
 }
-async function aoOuvir(item, filho) {
-  const area = moldura(filho ? filho.nome : item.titulo);
-  area.textContent = 'Preparando o livro...';
+async function aoOuvir(item, filho, voltarPara) {
+  const area = moldura(filho ? filho.nome : item.titulo, voltarPara);
+  const gibi = /mang|hq|gibi|anime/i.test(item.categoria);
+  carregando(area, gibi ? 'Abrindo o gibi…' : 'Preparando o livro…');
   const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
   try {
     const r = await fetch(`/api/leitor/${item.id}${q}`), d = await r.json();
     if (!r.ok) throw new Error(d.erro);
     if (d.tipo === 'pasta') {
-      const livros = d.itens.filter(x => /\.(epub|pdf)$/i.test(x.nome));
-      if (livros.length === 1) return aoOuvir(item, livros[0]);
+      // Em gibi, pastas de volume também entram na escolha
+      const livros = d.itens.filter(x => /\.(epub|pdf)$/i.test(x.nome) || (gibi && !/\.(jpe?g|png|webp|gif|txt|docx?|zip|rar|cbz|cbr)$/i.test(x.nome)));
+      if (livros.length === 1) return aoOuvir(item, livros[0], voltarPara);
+      const lista = () => aoOuvir(item, filho, voltarPara);
       if (livros.length) return area.replaceChildren(...livros.map(x => {
-        const b = botaoLeitor(x.nome, () => aoOuvir(item, x));
+        const b = botaoLeitor(x.nome, () => aoOuvir(item, x, lista));
         b.style.cssText += ';display:block;width:calc(100% - 24px);margin:10px 12px';
         return b;
       }));
     }
+    if (d.tipo === 'previa' && gibi) return window.narrarBaloes(item, filho, voltarPara);
     if (d.tipo === 'previa') return await ouvirPdf(area, `/api/pdf/${item.id}${q}`, `dm-ouvir-${item.id}-${filho?.item || ''}`);
     if (d.tipo !== 'epub') throw new Error('Não achei livro EPUB ou PDF aqui.');
     const paragrafos = await paragrafosDoEpub(`/api/epub/${item.id}${q}`);
@@ -459,6 +487,15 @@ function abrirConfig() {
     linha.append(play, info, escolher);
     caixa.append(linha);
   });
+  caixa.append(el('p', '', '🗣️ Vozes dos personagens (gibi e mangá):'));
+  const grupos = el('div'); grupos.style.cssText = 'display:flex;gap:10px';
+  [['br', 'Brasil'], ['pt', 'Portugal']].forEach(([id, nome]) => {
+    const atual = localStorage.getItem('dm-vozes') === 'pt' ? 'pt' : 'br';
+    const op = botaoLeitor((atual === id ? '✅ ' : '') + nome, () => {
+      localStorage.setItem('dm-vozes', id); amostra?.pause(); fundo.remove(); abrirConfig(); });
+    op.style.flex = '1'; grupos.append(op);
+  });
+  caixa.append(grupos);
   const sair = el('button', '', '🚪');
   sair.title = 'Sair da conta';
   sair.style.cssText = 'position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;background:#c2183f;color:#fff;font-size:18px;border:0';
