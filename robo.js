@@ -32,6 +32,7 @@ function limparTitulo(nome) {
     .replace(/\.(pdf|epub|cbz|cbr|txt|mp4|mkv|avi|zip|rar)$/i, '')
     .replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ')
     .replace(/\b(z-?library|1080p|720p|480p|web-?dl|bluray|x264|x265|aac)\b/gi, ' ')
+    .replace(/\p{Extended_Pictographic}/gu, ' ')
     .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   return t;
 }
@@ -264,6 +265,14 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   // Filmes/Séries: sem fonte externa por enquanto (decisão do Mestre).
 
   let vencedor = escolher(candidatos, tituloPista, anoPista);
+  if (!vencedor) {
+    const curto = tituloPista.split(/\s[-–:]\s/)[0].trim();
+    if (curto && curto !== tituloPista && curto.length >= 3) {
+      await tentar(() => buscarMangaDex(curto));
+      await tentar(() => buscarOpenLibrary(curto));
+      vencedor = escolher(candidatos, curto, anoPista);
+    }
+  }
   if (vencedor && !vencedor.capaUrl) {
     const comCapa = candidatos.find(c => c.capaUrl && (parecido(c.titulo, tituloPista) >= 0.4 || (c.autor && norm(textoColado).includes(norm(c.autor)))));
     if (comCapa) vencedor = { ...vencedor, capaUrl: comCapa.capaUrl };
