@@ -127,7 +127,7 @@ function aoLer(item) {
 
 // ===== narração: abre o livro e marca o trecho que está sendo lido =====
 const Narracao = (() => {
-  let trechos = [], i = 0, vez = 0, audio = null, prox = null, tocando = false, aoMudar = () => {}, chave = '';
+  let trechos = [], i = 0, vez = 0, audio = null, prox = null, tocando = false, aoMudar = () => {}, chave = '', borda = {};
   let voz = localStorage.getItem('vozNarracao') || 'pt-BR-FranciscaNeural', velocidade = 0;
   async function buscar(n) {
     const r = await fetch('/api/narracao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -149,17 +149,21 @@ const Narracao = (() => {
       prox = i + 1 < trechos.length ? { n: i + 1, p: buscar(i + 1) } : null;
       prox?.p.catch(() => {});
       audio = new Audio(url);
-      audio.onended = () => { if (i + 1 < trechos.length) { i++; tocar(); } else { tocando = false; aoMudar(false); } };
+      audio.onended = () => { if (i + 1 < trechos.length) { i++; tocar(); } else { tocando = false; aoMudar(false); borda.fim?.(); } };
       await audio.play();
     } catch { if (minha === vez) { prox = null; tocando = false; aoMudar(false); avisar('A voz não respondeu. Toque em ▶ de novo.'); } }
   }
   return {
     definirVoz(v) { voz = v; prox = null; localStorage.setItem('vozNarracao', v); },
     vozAtual: () => voz,
-    abrir(lista, nome, mudou) { trechos = lista; chave = nome; aoMudar = mudou; prox = null;
-      i = Math.min(Number(localStorage.getItem(nome)) || 0, lista.length - 1); tocar(); },
+    abrir(lista, nome, mudou, extra = {}) { trechos = lista; chave = nome; aoMudar = mudou; borda = extra; prox = null;
+      i = Math.min(extra.inicio ?? (Number(localStorage.getItem(nome)) || 0), lista.length - 1); tocar(); },
     ir(n) { i = Math.max(0, Math.min(trechos.length - 1, n)); tocar(); },
-    passo(d) { this.ir(i + d); },
+    passo(d) {
+      if (i + d < 0 && borda.antes) return borda.antes();
+      if (i + d >= trechos.length && borda.fim) return borda.fim();
+      this.ir(i + d);
+    },
     alternar() {
       if (tocando) { tocando = false; if (audio) audio.pause(); else calar(); aoMudar(false); }
       else if (audio?.paused && !audio.ended) { tocando = true; audio.play(); aoMudar(true); }
@@ -201,6 +205,64 @@ function fatiar(texto) {
   if (atual.trim()) partes.push(atual);
   return partes;
 }
+async function ouvirPdf(area, url, chave) {
+  const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  await script(BASE + 'pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
+  let doc;
+  try {
+    doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 }).promise;
+  } catch (e) {
+    throw new Error(e.status === 415 ? 'Este arquivo não é PDF nem EPUB.' : 'Não consegui abrir o PDF. Tente de novo.');
+  }
+  if (!area.isConnected) return doc.destroy();
+  const texto = el('div'), barra = el('div'), paginas = el('div'), numero = el('b');
+  texto.style.cssText = 'flex:1;min-height:0;overflow:auto;background:#fdf8ec;color:#1c1a17;padding:18px;font:18px/1.7 Georgia,serif';
+  barra.style.cssText = paginas.style.cssText = 'display:flex;justify-content:space-around;align-items:center;gap:6px;padding:8px;background:#141b3d';
+  let pagina = 1, pedido = 0;
+  try { pagina = Math.min(Number(localStorage.getItem(chave + '-pag')) || 1, doc.numPages); } catch {}
+  const play = botaoLeitor('⏸', () => Narracao.alternar());
+  const vel = el('select');
+  [['Lenta', -20], ['Normal', 0], ['Rápida', 25]].forEach(([n, v]) => vel.add(new Option(n, v, v === 0, v === 0)));
+  vel.onchange = () => Narracao.velocidade(Number(vel.value));
+  barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
+  paginas.append(botaoLeitor('◀ Página', () => ir(pagina - 1)), numero, botaoLeitor('Página ▶', () => ir(pagina + 1)));
+  area.style.cssText += ';display:flex;flex-direction:column';
+  area.replaceChildren(texto, paginas, barra);
+  // Lê uma página por vez; "sentido" serve para pular páginas sem texto
+  async function ir(n, sentido = 1, vazias = 0, inicio = 0) {
+    if (n < 1 || n > doc.numPages) return;
+    const meu = ++pedido;
+    Narracao.parar(); play.textContent = '▶';
+    pagina = n; numero.textContent = `${n} / ${doc.numPages}`; texto.textContent = 'Lendo a página...';
+    try {
+      const p = await doc.getPage(n), c = await p.getTextContent();
+      p.cleanup();
+      if (meu !== pedido || !area.isConnected) return;
+      const corrido = c.items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('')
+        .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').trim();
+      try { localStorage.setItem(chave + '-pag', n); } catch {}
+      if (!/\p{L}{2}/u.test(corrido)) {
+        texto.textContent = 'Esta página não tem texto (é imagem).';
+        if (vazias < 5) return ir(n + sentido, sentido, vazias + 1, inicio);
+        texto.textContent = 'Várias páginas sem texto: este PDF parece ser só imagem. A leitura de imagem é a próxima frente.';
+        return;
+      }
+      const trechos = fatiar(corrido).map((t, k) => {
+        const s = el('span', '', t); s.onclick = () => Narracao.ir(k); return s;
+      });
+      texto.replaceChildren(...trechos); texto.scrollTop = 0;
+      let salvo = 0;
+      try { salvo = Number(localStorage.getItem(chave)) || 0; if (inicio === 0) localStorage.removeItem(chave); } catch {}
+      Narracao.abrir(trechos, chave, on => play.textContent = on ? '⏸' : '▶', {
+        inicio: inicio === null ? salvo : inicio,
+        fim: () => ir(pagina + 1),
+        antes: () => ir(pagina - 1, -1, 0, 1e9),
+      });
+    } catch { if (meu === pedido) texto.textContent = 'Falha ao ler a página. Toque em Página ▶ ou ◀.'; }
+  }
+  await ir(pagina, 1, 0, null); // continua de onde parou
+}
 async function aoOuvir(item, filho) {
   const area = moldura(filho ? filho.nome : item.titulo);
   area.textContent = 'Preparando o livro...';
@@ -209,7 +271,7 @@ async function aoOuvir(item, filho) {
     const r = await fetch(`/api/leitor/${item.id}${q}`), d = await r.json();
     if (!r.ok) throw new Error(d.erro);
     if (d.tipo === 'pasta') {
-      const livros = d.itens.filter(x => /\.epub$/i.test(x.nome));
+      const livros = d.itens.filter(x => /\.(epub|pdf)$/i.test(x.nome));
       if (livros.length === 1) return aoOuvir(item, livros[0]);
       if (livros.length) return area.replaceChildren(...livros.map(x => {
         const b = botaoLeitor(x.nome, () => aoOuvir(item, x));
@@ -217,7 +279,8 @@ async function aoOuvir(item, filho) {
         return b;
       }));
     }
-    if (d.tipo !== 'epub') throw new Error('Por enquanto a narração é só em livros EPUB.');
+    if (d.tipo === 'previa') return await ouvirPdf(area, `/api/pdf/${item.id}${q}`, `dm-ouvir-${item.id}-${filho?.item || ''}`);
+    if (d.tipo !== 'epub') throw new Error('Não achei livro EPUB ou PDF aqui.');
     const paragrafos = await paragrafosDoEpub(`/api/epub/${item.id}${q}`);
     if (!area.isConnected) return;
     if (!paragrafos.length) throw new Error('Não achei texto neste livro.');

@@ -179,6 +179,38 @@ app.get('/api/leitor/:id', soLiberado, async (req, res) => {
   res.json({ tipo: 'pasta', itens: itens.map(i => ({ nome: i.name, item: i.id, s: assinar(`${req.params.id}:${i.id}`) })) });
 });
 let baixando = 0; // teto de downloads ao mesmo tempo
+// PDF aos pedaços: o celular pede só a parte da página que vai ler; o Render só repassa
+const MAX_PDF = 200 * 1024 * 1024, fichas = new Map();
+let pdfAbertos = 0;
+app.get('/api/pdf/:id', soLiberado, async (req, res) => {
+  const arquivo = CHAVE && await alvo(req);
+  if (!arquivo) return res.sendStatus(404);
+  let f = fichas.get(arquivo);
+  if (!f || f.ate < Date.now()) {
+    const m = await metadados(arquivo);
+    if (!m) return res.sendStatus(404);
+    if (fichas.size > 200) fichas.clear();
+    fichas.set(arquivo, f = { ...m, ate: Date.now() + 6e5 });
+  }
+  if (f.mimeType !== 'application/pdf') return res.status(415).json({ erro: 'Este arquivo não é PDF.' });
+  if (!(Number(f.size) <= MAX_PDF)) return res.status(413).json({ erro: 'PDF grande demais (limite de 200 MB).' });
+  if (pdfAbertos >= 12) return res.status(429).json({ erro: 'Servidor ocupado. Tente em instantes.' });
+  const faixa = /^bytes=\d+-\d*$/.test(req.headers.range || '') ? req.headers.range : null;
+  const parar = new AbortController(), prazo = setTimeout(() => parar.abort(), 120000);
+  res.on('close', () => parar.abort());
+  pdfAbertos++;
+  try {
+    const r = await fetch(`${DRIVE}/${f.id}?${new URLSearchParams({ alt: 'media', key: CHAVE })}`, { headers: faixa ? { Range: faixa } : {}, signal: parar.signal });
+    if (!r.ok) return res.status(502).json({ erro: 'O Drive não liberou o arquivo agora.' });
+    res.status(r.status).set({ 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-transform',
+      'Content-Length': r.headers.get('content-length') || (faixa ? undefined : f.size) });
+    if (r.headers.get('content-range')) res.set('Content-Range', r.headers.get('content-range'));
+    await pipeline(Readable.fromWeb(r.body), res);
+  } catch (e) {
+    if (!res.headersSent && !res.destroyed) res.status(502).json({ erro: 'Falha ao ler o PDF.' }); else res.destroy();
+  } finally { clearTimeout(prazo); pdfAbertos--; }
+});
+
 app.get('/api/epub/:id', soLiberado, async (req, res) => {
   const arquivo = CHAVE && await alvo(req), f = arquivo && await metadados(arquivo);
   if (!f || tipoDe(f) !== 'epub') return res.sendStatus(404);
