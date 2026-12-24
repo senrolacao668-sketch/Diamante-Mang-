@@ -46,6 +46,8 @@
     });
     paginas.append(botaoLeitor('◀ Pág.', () => ir(pagina - 1)), numero, botaoLeitor('Pág. ▶', () => ir(pagina + 1)), sentido);
     if (admin) paginas.append(botaoLeitor('↻', () => { deNovo = true; ir(pagina); }));
+    paginas.style.cssText += ';flex-wrap:nowrap;gap:4px';
+    paginas.querySelectorAll('button').forEach(b => b.style.cssText += ';padding:8px 10px;font-size:13px;min-height:0;min-width:0;white-space:nowrap');
     barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
     area.style.cssText += ';display:flex;flex-direction:column';
     area.replaceChildren(folha, texto, paginas, barra);
@@ -76,6 +78,7 @@
         texto.replaceChildren(...d.baloes.map((b, k) => {
           const bloco = el('div'), quem = el('small', '', `${k + 1}. ${b.quem} · ${b.tipo}`), fala = el('span', '', b.texto);
           bloco.style.marginBottom = '10px'; quem.style.cssText = 'display:block;color:#6b4bb8;font-weight:700';
+          if (b.voz) fala.dataset.voz = b.voz;
           fala.onclick = () => Narracao.ir(k);
           falas.push(fala); bloco.append(quem, fala);
           return bloco;
