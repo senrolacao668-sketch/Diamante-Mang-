@@ -305,7 +305,7 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     if (d) preencher.descricao = d;
   }
   // O que veio na mensagem vale mais que o que o robô achou na internet
-  if (vazio('titulo') && msg.titulo) preencher.titulo = msg.titulo;
+  if (vazio('titulo') && msg.titulo) preencher.titulo = limparTitulo(msg.titulo);
   if (vazio('titulo') && !preencher.titulo && tituloPista) preencher.titulo = tituloPista;
   if (vazio('descricao') && msg.descricao) preencher.descricao = msg.descricao;
   if (msg.ano) preencher.ano = msg.ano;
