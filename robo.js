@@ -168,6 +168,19 @@ async function buscarKitsu(titulo, tipo) { // tipo: 'manga' | 'anime' — substi
   });
 }
 
+
+async function buscarShikimori(titulo, tipo) { // tipo: 'mangas' | 'animes' — terceira fonte, sem chave
+  const url = 'https://shikimori.one/api/' + tipo + '?limit=5&search=' + encodeURIComponent(titulo);
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (Array.isArray(j) ? j : []).map(m => ({
+    fonte: 'Shikimori', titulos: [m.name].filter(Boolean), titulo: m.name || '',
+    descricao: '', ano: m.aired_on ? Number(m.aired_on.slice(0, 4)) : null,
+    autor: '', capaUrl: m.image?.original ? 'https://shikimori.one' + m.image.original : ''
+  }));
+}
+
 async function buscarOpenLibrary(titulo, autor) {
   const q = encodeURIComponent(titulo + (autor ? ' ' + autor : ''));
   const url = 'https://openlibrary.org/search.json?limit=5' +
@@ -267,11 +280,13 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   let candidatos = [];
   const tentar = async fn => { try { candidatos.push(...await fn()); }
     catch { motivos.push('uma fonte não respondeu; seguiu sem ela'); } };
-  if (cat.categoria === 'Animes') await tentar(() => buscarKitsu(tituloPista, 'anime'));
+  if (cat.categoria === 'Animes') { await tentar(() => buscarKitsu(tituloPista, 'anime')); if (!escolher(candidatos, tituloPista, anoPista)) await tentar(() => buscarShikimori(tituloPista, 'animes')); }
   else if (cat.categoria === 'Mangá Anime' || cat.categoria === 'HQs') {
     await tentar(() => buscarMangaDex(tituloPista));
     if (!escolher(candidatos, tituloPista, anoPista))
       await tentar(() => buscarKitsu(tituloPista, 'manga'));
+    if (!escolher(candidatos, tituloPista, anoPista))
+      await tentar(() => buscarShikimori(tituloPista, 'mangas'));
     if (!escolher(candidatos, tituloPista, anoPista))
       await tentar(() => buscarOpenLibrary(tituloPista));
   } else if (cat.categoria === 'Livros') {
