@@ -27,8 +27,11 @@
       const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
       await script(BASE + 'pdf.min.js');
       pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
-      doc = await pdfjsLib.getDocument({ url: `/api/pdf/${item.id}${q}`, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 }).promise;
-    } catch { return area.textContent = 'Não consegui abrir este PDF.'; }
+      doc = await pdfjsLib.getDocument({ url: `/api/pdf/${item.id}${q}`, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+    } catch {
+      const motivo = await fetch(`/api/pdf/${item.id}${q}`, { headers: { Range: 'bytes=0-0' } }).then(r => r.ok ? null : r.json()).catch(() => null);
+      return area.textContent = motivo?.erro || 'Não consegui abrir este PDF.';
+    }
     if (!area.isConnected) return;
     const faixa = () => { const d = el('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:space-around;align-items:center;gap:6px;padding:6px;background:#141b3d'; return d; };
     const folha = el('div'), texto = el('div'), paginas = faixa(), barra = faixa(), numero = el('b');

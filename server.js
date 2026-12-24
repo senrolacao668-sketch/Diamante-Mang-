@@ -150,6 +150,40 @@ const CHAVE = process.env.DRIVE_API_KEY, MAX_EPUB = 60 * 1024 * 1024;
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const drive = (caminho, q = {}) => fetch(`${DRIVE}${caminho}?${new URLSearchParams({ ...q, key: CHAVE })}`, { signal: AbortSignal.timeout(60000) });
 const idDrive = link => String(link).match(/drive\.google\.com\/(?:file\/d\/|drive\/(?:u\/\d+\/)?folders\/|open\?id=)([\w-]+)/)?.[1];
+// Download do Drive: registra o erro real (sem a chave), tenta de novo só em limite passageiro e dá uma pausa
+const errosDrive = [], pausas = new Map();
+const AVISOS = {
+  downloadQuotaExceeded: 'O Google atingiu o limite de downloads deste arquivo. Tente de novo em até 24 horas.',
+  rateLimitExceeded: 'O Google pediu uma pausa. Tente de novo em um minuto.',
+  userRateLimitExceeded: 'O Google pediu uma pausa. Tente de novo em um minuto.',
+  bloqueioAutomatico: 'O Google bloqueou o servidor por excesso de pedidos. Tente mais tarde.',
+  cannotDownloadAbusiveFile: 'O Google marcou este arquivo como suspeito e não deixa baixar.',
+  notFound: 'O Drive não achou o arquivo. Confira o compartilhamento do link.',
+};
+async function baixar(arquivo, faixa, signal) {
+  const p = pausas.get('*') || pausas.get(arquivo);
+  if (p && p.ate > Date.now()) return { erro: p.erro };
+  for (let tentativa = 0; ; tentativa++) {
+    const r = await fetch(`${DRIVE}/${arquivo}?${new URLSearchParams({ alt: 'media', supportsAllDrives: 'true', key: CHAVE })}`, { headers: faixa ? { Range: faixa } : {}, signal });
+    if (r.ok) return { r };
+    const corpo = await r.text().catch(() => '');
+    let motivo = '', detalhe = corpo;
+    try { const e = JSON.parse(corpo).error; motivo = e.errors?.[0]?.reason || e.status; detalhe = e.message; } catch {}
+    if (/automated queries|\/sorry\//i.test(corpo)) motivo = 'bloqueioAutomatico';
+    detalhe = String(detalhe).replaceAll(CHAVE, '***').replace(/<[^>]+>|\s+/g, ' ').slice(0, 200);
+    const registro = { quando: new Date().toISOString(), status: r.status, motivo, detalhe, arquivo, faixa };
+    console.error('DRIVE', JSON.stringify(registro));
+    errosDrive.unshift(registro); errosDrive.length = Math.min(errosDrive.length, 20);
+    const passageiro = /ratelimitexceeded/i.test(motivo) || [429, 500, 502, 503].includes(r.status) && motivo !== 'bloqueioAutomatico';
+    if (passageiro && tentativa < 2) { await new Promise(ok => setTimeout(ok, 1000 * 3 ** tentativa)); continue; }
+    const erro = AVISOS[motivo] || `O Drive não liberou o arquivo (código ${r.status}).`;
+    const espera = motivo === 'downloadQuotaExceeded' ? 6e5 : motivo === 'bloqueioAutomatico' ? 3e5 : 3e4;
+    if (pausas.size > 200) pausas.clear();
+    pausas.set(motivo === 'bloqueioAutomatico' ? '*' : arquivo, { erro, ate: Date.now() + espera });
+    return { erro };
+  }
+}
+app.get('/api/drive-erros', soAdmin, (req, res) => res.json(errosDrive));
 const tipoDe = f => f.mimeType === 'application/vnd.google-apps.folder' ? 'pasta'
   : f.mimeType === 'application/epub+zip' || /\.epub$/i.test(f.name) ? 'epub' : 'previa';
 // Só abre o link do conteúdo publicado, ou um item que o próprio servidor listou (assinado)
@@ -200,8 +234,8 @@ app.get('/api/pdf/:id', soLiberado, async (req, res) => {
   res.on('close', () => parar.abort());
   pdfAbertos++;
   try {
-    const r = await fetch(`${DRIVE}/${f.id}?${new URLSearchParams({ alt: 'media', key: CHAVE })}`, { headers: faixa ? { Range: faixa } : {}, signal: parar.signal });
-    if (!r.ok) return res.status(502).json({ erro: 'O Drive não liberou o arquivo agora.' });
+    const { r, erro } = await baixar(f.id, faixa, parar.signal);
+    if (erro) return res.status(502).json({ erro });
     res.status(r.status).set({ 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-transform',
       'Content-Length': r.headers.get('content-length') || (faixa ? undefined : f.size) });
     if (r.headers.get('content-range')) res.set('Content-Range', r.headers.get('content-range'));
@@ -218,8 +252,8 @@ app.get('/api/epub/:id', soLiberado, async (req, res) => {
   if (baixando >= 3) return res.status(429).json({ erro: 'Servidor ocupado. Tente em instantes.' });
   baixando++;
   try {
-    const r = await drive('/' + f.id, { alt: 'media' });
-    if (!r.ok) return res.status(502).json({ erro: 'O Drive não liberou o arquivo agora.' });
+    const { r, erro } = await baixar(f.id, null, AbortSignal.timeout(120000));
+    if (erro) return res.status(502).json({ erro });
     res.type('application/epub+zip');
     await pipeline(Readable.fromWeb(r.body), res);
   } catch (e) {

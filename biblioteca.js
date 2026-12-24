@@ -211,9 +211,10 @@ async function ouvirPdf(area, url, chave) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
   let doc;
   try {
-    doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 }).promise;
+    doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
   } catch (e) {
-    throw new Error(e.status === 415 ? 'Este arquivo não é PDF nem EPUB.' : 'Não consegui abrir o PDF. Tente de novo.');
+    const motivo = await fetch(url, { headers: { Range: 'bytes=0-0' } }).then(r => r.ok ? null : r.json()).catch(() => null);
+    throw new Error(e.status === 415 ? 'Este arquivo não é PDF nem EPUB.' : motivo?.erro || 'Não consegui abrir o PDF. Tente de novo.');
   }
   if (!area.isConnected) return doc.destroy();
   const texto = el('div'), barra = el('div'), paginas = el('div'), numero = el('b');
