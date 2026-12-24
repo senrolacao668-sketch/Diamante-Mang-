@@ -131,7 +131,7 @@ const Narracao = (() => {
   let voz = localStorage.getItem('vozNarracao') || 'pt-BR-FranciscaNeural', velocidade = 0;
   async function buscar(n) {
     const r = await fetch('/api/narracao', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: trechos[n].textContent, voz, velocidade }) });
+      body: JSON.stringify({ texto: trechos[n].textContent, voz: trechos[n].dataset.voz || voz, velocidade }) });
     if (!r.ok) throw new Error('voz');
     return URL.createObjectURL(await r.blob());
   }
