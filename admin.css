@@ -21,3 +21,17 @@ button.sim{background:#0d7a35;border-color:#35e071}
 button.nao{background:#8a1230;border-color:#ff4d6d}
 #aviso{position:fixed;bottom:16px;left:16px;right:16px;max-width:440px;margin:auto;text-align:center;background:#161f66;border:1px solid #ffd54a;border-radius:12px;padding:10px}
 #aviso:empty{display:none}
+.grade{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.grade .item img{float:none;display:block;width:70px;height:96px;margin:auto}
+.grade .item b{display:block;text-align:center;height:2.6em;overflow:hidden}
+.grade .item .botoes{flex-direction:column}
+summary{font-weight:700;cursor:pointer;padding:8px 0}
+.ficha,.conferir{position:fixed;inset:0;background:#060a2a}
+.ficha{z-index:150;overflow:auto;padding:16px;text-align:center}
+.ficha img{width:50%;border-radius:12px}
+.ficha p{text-align:left;margin:10px 0}
+.ficha .botoes{display:flex;gap:8px;margin-bottom:8px}
+.ficha button{flex:1;width:100%}
+.conferir{z-index:200;display:flex;flex-direction:column}
+.conferir iframe{flex:1;border:0}
+#aviso{z-index:300}

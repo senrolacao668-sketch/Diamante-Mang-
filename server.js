@@ -119,8 +119,12 @@ app.post('/api/admin/robo/analisar', soAdmin, async (req, res) => {
   if (!links.length) return res.json({ itens: [] });
   const itens = [];
   for (const link of links.slice(0, 5))
-    itens.push({ link, ...(await robo.analisar({ link, textoColado: texto, atual: req.body?.atual || {} })) });
+    itens.push({ link, ...(await robo.analisar({ link, textoColado: req.body?.lote ? '' : texto, contexto: String(req.body?.contexto || '').slice(0, 200), atual: req.body?.atual || {} })) });
   res.json({ itens });
+});
+app.post('/api/admin/robo/lote', soAdmin, async (req, res) => {
+  try { res.json(await robo.obrasDaPasta(String(req.body?.link || '').trim())); }
+  catch (e) { res.status(400).json({ erro: e.message }); }
 });
 app.get('/api/conteudos', soLiberado, async (req, res) => res.json((await listar({ status: 'Publicado' })).map(saida)));
 app.get('/api/admin/conteudos', soAdmin, async (req, res) => res.json((await listar({})).map(saida)));

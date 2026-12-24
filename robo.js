@@ -19,7 +19,7 @@ function extrairLinks(texto) {
 function driveDoLink(link) {
   const arq = String(link).match(/drive\.google\.com\/file\/d\/([\w-]+)/);
   if (arq) return { driveId: arq[1], driveTipo: 'arquivo' };
-  const pasta = String(link).match(/drive\.google\.com\/drive\/folders\/([\w-]+)/);
+  const pasta = String(link).match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/);
   if (pasta) return { driveId: pasta[1], driveTipo: 'pasta' };
   const q = String(link).match(/[?&]id=([\w-]+)/);
   if (/drive\.google\.com/.test(link) && q) return { driveId: q[1], driveTipo: 'arquivo' };
@@ -33,7 +33,8 @@ function limparTitulo(nome) {
     .replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ')
     .replace(/\b(z-?library|1080p|720p|480p|web-?dl|bluray|x264|x265|aac)\b/gi, ' ')
     .replace(/\p{Extended_Pictographic}/gu, ' ')
-    .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(hqs?|mang[aá]s?|livros?)\s*[-–:]\s*/i, '').replace(/^\d{1,3}\s*[-.)]\s+/, '').trim();
   return t;
 }
 
@@ -63,11 +64,11 @@ function pontuarCategoria(pista) {
   const t = ' ' + norm(pista) + ' ';
   const p = Object.fromEntries(CATEGORIAS.map(c => [c, 0]));
   const soma = (cat, palavras, peso) => {
-    for (const w of palavras) if (t.includes(' ' + w + ' ') || t.includes(w)) p[cat] += peso;
+    for (const w of palavras) if (t.includes(' ' + w.trim() + ' ')) p[cat] += peso;
   };
   soma('Mangá Anime', ['manga', 'capitulo', 'cap ', 'scan'], 3);
   soma('Livros', ['livro', 'romance', 'apostila', 'ebook', 'autor'], 3);
-  soma('HQs', ['hq', 'quadrinhos', 'gibi', 'comic'], 3);
+  soma('HQs', ['hq', 'hqs', 'marvel', 'dc comics', 'vingadores', 'x men', 'quadrinhos', 'gibi', 'comic'], 3);
   soma('Animes', ['anime', 'episodio', 'ep '], 3);
   soma('Filmes', ['filme'], 1);
   soma('Séries', ['serie', 'temporada', 't01e', 's01e'], 3);
@@ -278,7 +279,88 @@ async function descricaoDoLivro(chave) {
 
 // Analisa UM link + texto colado e devolve o que preencher.
 // Nunca lança erro pra fora: problema vira motivo no relatório.
-async function analisar({ link, textoColado = '', atual = {} }) {
+// --- Olhar dentro da pasta ---------------------------------------------------
+const PASTA = 'application/vnd.google-apps.folder';
+async function listarPasta(id) {
+  const chave = process.env.DRIVE_API_KEY;
+  if (!chave) throw new Error('Falta a DRIVE_API_KEY no Render.');
+  const itens = []; let pageToken = '';
+  do {
+    const q = new URLSearchParams({ q: `'${id}' in parents and trashed=false`, orderBy: 'folder,name_natural', pageSize: 200,
+      fields: 'nextPageToken,files(id,name,mimeType,thumbnailLink)', supportsAllDrives: true, includeItemsFromAllDrives: true, pageToken, key: chave });
+    const r = await fetch('https://www.googleapis.com/drive/v3/files?' + q, { headers: UA, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('O Drive não listou a pasta (código ' + r.status + ').');
+    const d = await r.json();
+    itens.push(...d.files); pageToken = d.nextPageToken || '';
+  } while (pageToken && itens.length < 1000);
+  return itens;
+}
+// Cada subpasta (ou arquivo solto) vira uma obra do lote
+async function obrasDaPasta(link) {
+  const { driveId, driveTipo } = driveDoLink(String(link).replace(/\/u\/\d+\//, '/'));
+  if (driveTipo !== 'pasta') throw new Error('No lote, cole o link de uma PASTA do Drive.');
+  const pai = await lerDrive(driveId);
+  const obras = (await listarPasta(driveId)).filter(f => f.mimeType === PASTA || f.mimeType === 'application/pdf' || /\.(pdf|epub|cbz|cbr)$/i.test(f.name)).map(f => ({
+    nome: f.name, link: f.mimeType === PASTA ? 'https://drive.google.com/drive/folders/' + f.id : 'https://drive.google.com/file/d/' + f.id + '/view' }));
+  return { contexto: pai?.name || '', obras };
+}
+// A primeira página do primeiro volume é a capa. Guardada como imagem: o link do Drive vence
+async function capaDoDrive(url) {
+  try {
+    const r = await fetch(url.replace(/=s\d+$/, '=s500'), { signal: AbortSignal.timeout(10000) });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
+    return r.ok && jpg && bytes.length < 600000 ? 'data:image/jpeg;base64,' + bytes.toString('base64') : '';
+  } catch { return ''; }
+}
+// Wikipédia em português: sinopse, capa e que tipo de obra é
+async function buscarWiki(titulo, dica) {
+  const q = new URLSearchParams({ action: 'query', format: 'json', generator: 'search', gsrsearch: titulo + ' ' + dica, gsrlimit: 5,
+    prop: 'extracts|pageimages', exintro: 1, explaintext: 1, exlimit: 5, piprop: 'thumbnail', pithumbsize: 500, pilicense: 'any' });
+  const r = await fetch('https://pt.wikipedia.org/w/api.php?' + q, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return null;
+  const lista = Object.values((await r.json()).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => {
+    const inicio = semAcento(p.extract).slice(0, 400);
+    const categoria = /\bmanga\b/.test(inicio) ? 'Mangá Anime' : /quadrinhos|comic|marvel|dc comics/.test(inicio) ? 'HQs'
+      : /\b(romance|livro)\b/.test(inicio) ? 'Livros' : '';
+    return { titulo: p.title, descricao: p.extract || '', capaUrl: p.thumbnail?.source || '', categoria, nota: parecido(p.title.replace(/\([^)]*\)/g, ''), titulo) };
+  });
+  return lista.filter(x => x.categoria && x.nota >= 0.6).sort((a, b) => b.nota - a.nota)[0] || null;
+}
+
+// --- Fontes com chave (ficam no Render) e BrasilAPI ---------------------------
+const semHtml = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+async function pegar(url) {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+const melhor = (lista, titulo) => lista.map(x => ({ ...x, nota: parecido(x.titulo, titulo) }))
+  .filter(x => x.nota >= 0.8 && (x.descricao || x.capaUrl)).sort((a, b) => b.nota - a.nota || !!b.descricao - !!a.descricao)[0] || null;
+async function buscarGoogle(titulo) {
+  const chave = process.env.GOOGLE_BOOKS_KEY || process.env.GOOGLE_BOOKS_API_KEY;
+  if (!chave) return null;
+  const j = await pegar('https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({ q: 'intitle:' + titulo, langRestrict: 'pt', maxResults: 5, key: chave }));
+  return melhor((j.items || []).map(({ volumeInfo: v }) => ({ fonte: 'Google Books', titulo: v.title || '', descricao: semHtml(v.description),
+    ano: Number(String(v.publishedDate || '').slice(0, 4)) || null, autor: v.authors?.[0] || '',
+    capaUrl: (v.imageLinks?.thumbnail || '').replace('http://', 'https://') })), titulo);
+}
+async function buscarComicVine(titulo, ano) {
+  const chave = process.env.COMIC_VINE_KEY;
+  if (!chave) return null;
+  const j = await pegar('https://comicvine.gamespot.com/api/search/?' + new URLSearchParams({ api_key: chave, format: 'json', resources: 'volume', query: titulo, limit: 10, field_list: 'name,start_year,deck,description,image' }));
+  return melhor((j.results || []).filter(v => !ano || !v.start_year || Math.abs(v.start_year - ano) <= 1).map(v => ({ fonte: 'Comic Vine', titulo: v.name || '',
+    descricao: semHtml(v.deck || v.description), ano: Number(v.start_year) || null, autor: '', capaUrl: v.image?.medium_url || '' })), titulo);
+}
+// Só quando o nome ou a mensagem traz o ISBN: é a consulta mais exata
+async function buscarISBN(texto) {
+  const isbn = String(texto).replace(/(\d)[- ](?=\d)/g, '$1').match(/\b97[89]\d{10}\b/)?.[0];
+  if (!isbn) return null;
+  const b = await pegar('https://brasilapi.com.br/api/isbn/v1/' + isbn);
+  return { fonte: 'BrasilAPI', titulo: b.title || '', descricao: b.synopsis || '', ano: b.year || null, autor: b.authors?.[0] || '', capaUrl: b.cover_url || '', nota: 1 };
+}
+
+async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   const motivos = [];
   const { driveId, driveTipo } = driveDoLink(link);
   const drive = await lerDrive(driveId).catch(() => null);
@@ -288,9 +370,23 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   const msg = lerMensagem(textoColado);
   const tituloPista = limparTitulo(msg.titulo) || limparTitulo(nomeDrive) ||
     atual.titulo || '';
-  const pista = [textoColado, nomeDrive, link].join('\n');
+  let dentro = [], capaPagina = '';
+  if (driveTipo === 'pasta') {
+    try {
+      dentro = await listarPasta(driveId);
+      let arq = dentro.find(f => f.mimeType !== PASTA && f.thumbnailLink);
+      const sub = !arq && dentro.find(f => f.mimeType === PASTA);
+      if (sub) arq = (await listarPasta(sub.id)).find(f => f.thumbnailLink);
+      if (arq) capaPagina = await capaDoDrive(arq.thumbnailLink);
+    } catch (e) { motivos.push(e.message); }
+  } else if (drive?.thumbnailLink) capaPagina = await capaDoDrive(drive.thumbnailLink);
+  const pista = [textoColado, contexto, nomeDrive, ...dentro.slice(0, 40).map(f => f.name)].join('\n');
   const anoPista = msg.ano || anoDaPista(nomeDrive);
   const cat = pontuarCategoria(pista);
+  if (!cat.categoria && dentro.some(f => /\.(cbz|cbr)$/i.test(f.name))) Object.assign(cat, { categoria: 'HQs', certeza: true });
+  const dica = cat.categoria === 'HQs' ? 'quadrinhos' : cat.categoria === 'Mangá Anime' ? 'mangá' : '';
+  const wiki = tituloPista ? await buscarWiki(tituloPista, dica).catch(() => null) : null;
+  if (wiki && !cat.certeza) Object.assign(cat, { categoria: wiki.categoria, certeza: true });
   const idi = idiomaDaPista(pista);
 
   // Fonte certa pela categoria; em dúvida, tenta as duas famílias.
@@ -298,7 +394,7 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   const tentar = async fn => { try { candidatos.push(...await fn()); }
     catch { motivos.push('uma fonte não respondeu; seguiu sem ela'); } };
   if (cat.categoria === 'Animes') { await tentar(() => buscarKitsu(tituloPista, 'anime')); if (!escolher(candidatos, tituloPista, anoPista)) await tentar(() => buscarShikimori(tituloPista, 'animes')); }
-  else if (cat.categoria === 'Mangá Anime' || cat.categoria === 'HQs') {
+  else if (cat.categoria === 'Mangá Anime') {
     await tentar(() => buscarMangaDex(tituloPista));
     if (!escolher(candidatos, tituloPista, anoPista))
       await tentar(() => buscarKitsu(tituloPista, 'manga'));
@@ -329,7 +425,7 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     const comCapa = candidatos.find(c => c.capaUrl && (parecido(c.titulo, tituloPista) >= 0.4 || (c.autor && norm(textoColado).includes(norm(c.autor)))));
     if (comCapa) vencedor = { ...vencedor, capaUrl: comCapa.capaUrl };
   }
-  if (!vencedor && tituloPista)
+  if (!vencedor && !wiki && tituloPista)
     motivos.push('nenhuma fonte casou com certeza: "' + tituloPista + '"');
 
   // Só campo vazio. Manual do Mestre nunca é sobrescrito (item 8).
@@ -344,9 +440,6 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     if (!atual.ano && vencedor.ano) preencher.ano = vencedor.ano;
     if (vazio('autor') && vencedor.autor) preencher.autor = vencedor.autor;
   }
-  if (!preencher.capaUrl && vazio('capaUrl') && !atual.temCapa &&
-      drive?.thumbnailLink)
-    preencher.capaUrl = drive.thumbnailLink.replace(/=s\d+$/, '=s512');
   if (cat.certeza && (vazio('categoria') || atual.categoriaRobo))
     preencher.categoria = cat.categoria;
   if (idi.idioma && (vazio('idioma') || atual.idiomaRobo))
@@ -362,18 +455,55 @@ async function analisar({ link, textoColado = '', atual = {} }) {
   if (vazio('descricao') && msg.descricao) preencher.descricao = msg.descricao;
   if (msg.ano) preencher.ano = msg.ano;
   if (msg.autor) preencher.autor = msg.autor;
+  // Português primeiro; ano da pasta; capa da própria edição
+  if (wiki && vazio('descricao') && !msg.descricao) preencher.descricao = wiki.descricao.slice(0, 2000);
+  if (!preencher.ano && anoPista) preencher.ano = anoPista;
+  if (anoPista) preencher.ano = anoPista;
+  if (!atual.temCapa) {
+    if (capaPagina) { preencher.capa = capaPagina; delete preencher.capaUrl; }
+    else if (!preencher.capaUrl && wiki?.capaUrl) preencher.capaUrl = wiki.capaUrl;
+  }
+  if (cat.categoria && vazio('categoria')) preencher.categoria = cat.categoria;
+  if (wiki && wiki.nota < 0.8) motivos.push('confira a sinopse: veio de "' + wiki.titulo + '"');
+  const consultar = async (nome, fn) => { try { return await fn(); }
+    catch (e) { motivos.push(nome + ' não respondeu' + (/^\d+$/.test(e.message) ? ' (código ' + e.message + ')' : '')); return null; } };
+  const isbn = await consultar('BrasilAPI', () => buscarISBN([textoColado, nomeDrive].join(' ')));
+  const google = tituloPista ? await consultar('Google Books', () => buscarGoogle(tituloPista)) : null;
+  const vine = tituloPista && preencher.categoria !== 'Livros' && cat.categoria === 'HQs'
+    ? await consultar('Comic Vine', () => buscarComicVine(tituloPista, anoPista)) : null;
+  // Ordem da sinopse: mensagem, ISBN, Wikipédia, Google Books, outras, Comic Vine (inglês)
+  const sinopse = isbn?.descricao ? isbn : wiki?.descricao ? null : google?.descricao ? google : !preencher.descricao && vine?.descricao ? vine : null;
+  if (sinopse && vazio('descricao') && !msg.descricao) {
+    preencher.descricao = sinopse.descricao.slice(0, 2000);
+    if (sinopse === vine) motivos.push('sinopse em inglês (Comic Vine): confira');
+  }
+  const extra = isbn || google || vine;
+  if (extra) {
+    if (!preencher.ano && !atual.ano && extra.ano) preencher.ano = extra.ano;
+    if (!preencher.autor && vazio('autor') && extra.autor) preencher.autor = extra.autor;
+    if (!atual.temCapa && !preencher.capa && !preencher.capaUrl) {
+      const capa = [isbn, google, vine].find(x => x?.capaUrl?.startsWith('https://'));
+      if (capa) preencher.capaUrl = capa.capaUrl;
+    }
+  }
+  const achou = [isbn, google, vine].filter(Boolean).map(x => x.fonte);
+  if (achou.length) { const i = motivos.findIndex(m => m.startsWith('nenhuma fonte casou')); if (i >= 0) motivos.splice(i, 1); }
+  const falta = [!(preencher.descricao || atual.descricao) && 'descrição', !(preencher.capa || preencher.capaUrl || atual.temCapa) && 'capa',
+    !(preencher.categoria || atual.categoria) && 'categoria'].filter(Boolean);
+  if (falta.length) motivos.push('faltou ' + falta.join(', '));
   const morto = !!drive?.erro;
   return {
     preencher, driveId, driveTipo, nomeDrive, textoColado,
     sugestao: vencedor ? { titulo: vencedor.titulo, fonte: vencedor.fonte } : null,
     robo: {
-      estado: morto || !vencedor ? 'duvida' : 'ok',
+      estado: morto || !(vencedor || wiki || achou.length) ? 'duvida' : 'ok',
       fonte: vencedor?.fonte || '', confianca: vencedor ? 'alta' : 'baixa',
-      prova: vencedor ? vencedor.fonte + ': "' + vencedor.titulo + '"' +
+      prova: wiki && wiki.nota >= 0.8 ? 'Wikipédia: "' + wiki.titulo + '"' : vencedor ? vencedor.fonte + ': "' + vencedor.titulo + '"' +
         (vencedor.ano ? ' (' + vencedor.ano + ')' : '') : '',
       motivos, quando: new Date()
     }
   };
 }
 module.exports.analisar = analisar;
+module.exports.obrasDaPasta = obrasDaPasta;
 module.exports.lerMensagem = lerMensagem;

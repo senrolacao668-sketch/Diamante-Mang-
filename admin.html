@@ -22,13 +22,19 @@
   </div>
  </section>
  <section>
+  <label for="lote">📦 Lote: pasta com várias obras</label>
+  <input id="lote" placeholder="Link da pasta principal...">
+  <button id="puxarLote" type="button">🤖 Puxar lote</button>
+  <p id="andamento" role="status"></p>
+ </section>
+ <section>
   <h2>➕ Adicionar Novo Conteúdo</h2>
   <label for="titulo">Título do Mangá / Livro</label><input id="titulo" placeholder="Digite o título aqui...">
   <label for="ano">Ano (opcional)</label><input id="ano" type="number" inputmode="numeric" min="1000" max="2100" placeholder="Ex.: 2003">
   <label for="descricao">Descrição</label><textarea id="descricao" rows="2" placeholder="Conte uma breve descrição..."></textarea>
   <label class="capa" id="previa">🖼️ Toque para selecionar uma capa<input id="capa" type="file" accept="image/*" hidden></label>
   <label for="categoria">Categoria / Tema</label>
-  <select id="categoria"><option>Mangá Anime</option><option>Livros</option><option>HQs</option><option>Animes</option><option>Filmes</option><option>Séries</option></select>
+  <select id="categoria"><option value="">Escolha a categoria</option><option>Mangá Anime</option><option>Livros</option><option>HQs</option><option>Animes</option><option>Filmes</option><option>Séries</option></select>
   <label for="idioma">Idioma</label>
   <select id="idioma"><option>Português</option><option>Inglês</option><option>Espanhol</option><option>Japonês</option></select>
   <button id="publicar" class="ouro">✈️ Enviar para o Catálogo<small>Liberar para a Aba do Usuário</small></button>
@@ -38,9 +44,14 @@
   <div id="pedidos"></div>
  </section>
  <section>
-  <h2>📚 Conteúdos já adicionados</h2>
-  <button id="atualizar">🔄 Atualizar</button>
-  <div id="lista"></div>
+  <h2>⏳ Aguardando confirmação</h2>
+  <div id="novos" class="grade"></div>
+ </section>
+ <section>
+  <details><summary>📚 Conteúdos já adicionados (<span id="total">0</span>)</summary>
+   <button id="atualizar">🔄 Atualizar</button>
+   <div id="lista" class="grade"></div>
+  </details>
  </section>
 </main>
 <p id="aviso" role="status"></p>

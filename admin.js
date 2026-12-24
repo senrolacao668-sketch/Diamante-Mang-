@@ -31,12 +31,13 @@ async function guardar(status) {
   const textoColado = $('link').value.trim();
   const link = (textoColado.match(/https?:\/\/[^\s<>"']+/) || [''])[0].replace(/[),.;]+$/, ''), titulo = $('titulo').value.trim();
   if (!/^https?:\/\/\S+$/i.test(link)) return avisar('Cole um link que comece com http.');
+  if (status === 'Publicado' && !$('categoria').value) return avisar('Escolha a categoria antes de publicar.');
   if (status === 'Publicado' && !titulo) return avisar('Escreva o título antes de publicar.');
   const item = { link, titulo, descricao: $('descricao').value.trim(),
     capa, capaUrl, textoColado, ano: $('ano').value, autor, robo: roboInfo, categoria: $('categoria').value, idioma: $('idioma').value, status };
   if (!await api(editando ? `${CONTEUDOS}/${editando}` : CONTEUDOS, editando ? 'PUT' : 'POST', item)) return;
-  ['link','titulo','descricao','capa','ano'].forEach(i => $(i).value = '');
-  capa = ''; capaUrl = ''; autor = ''; roboInfo = null; editando = null; mostrarCapa(); mostrar();
+  ['link','titulo','descricao','capa','ano','categoria'].forEach(i => $(i).value = '');
+  capa = ''; capaUrl = ''; autor = ''; roboInfo = null; editando = null; ultimoLink = ''; doRobo = {}; mostrarCapa(); mostrar();
   avisar(status === 'Publicado' ? 'Publicado na aba do usuário.' : 'Enviado. Falta você confirmar na lista.');
 }
 function linha(caixa, filhos, botoes) {
@@ -45,28 +46,81 @@ function linha(caixa, filhos, botoes) {
   d.append(...filhos, b);
   caixa.append(d);
 }
+function capaDe(c) { const i = el('img'); i.src = c.capa || 'img/diamante.jpg'; i.alt = ''; i.loading = 'lazy'; return i; }
+function editar(c) {
+  editando = c.id; capa = c.capa; capaUrl = ''; autor = c.autor || ''; roboInfo = c.robo || null;
+  $('ano').value = c.ano || '';
+  ['link','titulo','descricao','categoria','idioma'].forEach(i => $(i).value = c[i]);
+  mostrarCapa(); scrollTo(0, 0);
+}
+function botoesDe(c, fechar = () => {}) {
+  const b = el('div', 'botoes');
+  const novo = (texto, classe, acao) => { const x = el('button', classe, texto); x.onclick = e => { e.stopPropagation(); acao(); }; b.append(x); };
+  novo('Editar', '', () => { fechar(); editar(c); });
+  novo('Excluir', 'nao', async () => { if (confirm('Apagar este conteúdo?')) { await api(`${CONTEUDOS}/${c.id}`, 'DELETE'); fechar(); mostrar(); } });
+  if (c.status !== 'Publicado') novo('Enviar', 'sim', async () => {
+    if (!c.categoria) { fechar(); editar(c); return avisar('Escolha a categoria e envie.'); }
+    await api(`${CONTEUDOS}/${c.id}`, 'PUT', { ...c, status: 'Publicado' }); fechar(); mostrar();
+  });
+  return b;
+}
+function cartao(c) {
+  const d = el('div', 'item');
+  d.append(capaDe(c), el('b', '', c.titulo), botoesDe(c));
+  d.onclick = () => abrirFicha(c);
+  return d;
+}
+function abrirFicha(c) {
+  const f = el('div', 'ficha'), fechar = () => f.remove(), acoes = el('div', 'botoes');
+  [['▶ Ler', 'aoLer'], ['🎧 Ouvir', 'aoOuvir']].forEach(([texto, funcao]) => {
+    const x = el('button', '', texto); x.onclick = () => conferir(c, funcao); acoes.append(x);
+  });
+  const volta = el('button', '', '⬅ Voltar'); volta.onclick = fechar;
+  const avisos = (c.robo?.motivos || []).join(' • ');
+  f.append(capaDe(c), el('h2', '', c.titulo), el('small', '', [c.ano, c.idioma, c.categoria || 'sem categoria'].filter(Boolean).join(' | ')),
+    el('p', '', c.descricao || 'Sem descrição.'), el('p', 'motivo', avisos && '🤖 ' + avisos), acoes, botoesDe(c, fechar), volta);
+  document.body.append(f);
+}
+// Ler e Ouvir usam o próprio leitor da biblioteca, sem mudar nada nele
+function conferir(c, funcao) {
+  const caixa = el('div', 'conferir'), quadro = el('iframe'), sair = el('button', '', '✖ Fechar conferência');
+  quadro.allow = 'autoplay; fullscreen';
+  quadro.onload = () => quadro.contentWindow[funcao]?.(c);
+  quadro.src = '/biblioteca.html';
+  sair.onclick = () => caixa.remove();
+  caixa.append(quadro, sair); document.body.append(caixa);
+}
+// Lote: uma obra por vez; a falha de uma não para as outras
+$('puxarLote').onclick = async () => {
+  const link = $('lote').value.trim(), botao = $('puxarLote');
+  if (!link) return avisar('Cole o link da pasta.');
+  botao.disabled = true; $('andamento').textContent = 'Abrindo a pasta...';
+  const lote = await api('/api/admin/robo/lote', 'POST', { link });
+  const atuais = lote && await api(CONTEUDOS);
+  if (!atuais) { botao.disabled = false; return $('andamento').textContent = 'Não consegui abrir o lote.'; }
+  let novos = 0, repetidos = 0, falhas = 0;
+  for (const [n, o] of lote.obras.entries()) {
+    $('andamento').textContent = `🤖 ${n + 1} de ${lote.obras.length}: ${o.nome}`;
+    if (atuais.some(c => c.link === o.link)) { repetidos++; continue; }
+    const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.link, contexto: lote.contexto, lote: true }))?.itens?.[0];
+    const p = r?.preencher || {};
+    const salvo = await api(CONTEUDOS, 'POST', { ...p, link: o.link, titulo: p.titulo || o.nome, idioma: p.idioma || 'Português',
+      robo: r?.robo || { motivos: ['o robô não conseguiu ler esta obra'] }, status: 'Aguardando confirmação' });
+    salvo ? novos++ : falhas++;
+    if (salvo) mostrar();
+  }
+  $('andamento').textContent = `Pronto: ${novos} novas, ${repetidos} repetidas, ${falhas} com falha.`;
+  botao.disabled = false;
+};
 async function mostrar() {
   const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
   if (!conteudos || !pedidos) return;
-  $('lista').replaceChildren();
   $('pedidos').replaceChildren();
-  if (!conteudos.length) $('lista').append(el('p', 'item', 'Nenhum conteúdo adicionado.'));
   if (!pedidos.length) $('pedidos').append(el('p', 'item', 'Nenhum pedido de acesso no momento.'));
-  conteudos.forEach(c => {
-    const img = el('img'); img.src = c.capa || 'img/diamante.jpg'; img.alt = '';
-    const botoes = [
-      ['Editar', '', () => {
-        editando = c.id; capa = c.capa; capaUrl = ''; autor = c.autor || ''; roboInfo = c.robo || null;
-        $('ano').value = c.ano || '';
-        ['link','titulo','descricao','categoria','idioma'].forEach(i => $(i).value = c[i]);
-        mostrarCapa(); scrollTo(0, 0);
-      }],
-      ['Excluir', 'nao', async () => { if (confirm('Apagar este conteúdo?')) { await api(`${CONTEUDOS}/${c.id}`, 'DELETE'); mostrar(); } }]];
-    if (c.status !== 'Publicado') botoes.unshift(['Confirmar', 'sim', async () => {
-      await api(`${CONTEUDOS}/${c.id}`, 'PUT', { ...c, status: 'Publicado' }); mostrar();
-    }]);
-    linha($('lista'), [img, el('b', '', c.titulo), el('p', '', c.descricao), el('p', '', `${c.idioma} | ${c.categoria} | ${c.status}`)], botoes);
-  });
+  const novos = conteudos.filter(c => c.status !== 'Publicado'), prontos = conteudos.filter(c => c.status === 'Publicado');
+  $('total').textContent = prontos.length;
+  $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nada aguardando.')]));
+  $('lista').replaceChildren(...prontos.map(cartao));
   // Cada pedido: {email, status}. O cadastro (servidor) é que vai criar esses pedidos.
   pedidos.forEach(p => {
     const decidir = status => async () => { await api('/api/pedidos/' + encodeURIComponent(p.email), 'PATCH', { status }); mostrar(); };
@@ -90,18 +144,27 @@ $('capa').onchange = e => {
 };
 // Robô automático: colou, ele analisa e preenche sozinho (sem botão)
 let roboTimer;
+let ultimoLink = '', doRobo = {};
 async function roboAoColar() {
   const texto = $('link').value.trim();
-  if (!/https?:\/\//.test(texto)) return;
+  if (!/https?:\/\//.test(texto) || texto === ultimoLink) return;
+  ultimoLink = texto;
+  // Link novo: limpa só o que o próprio robô tinha preenchido
+  for (const [k, v] of Object.entries(doRobo)) if (k !== 'idioma' && $(k)?.value === String(v)) $(k).value = '';
+  if (doRobo.capa && capa === doRobo.capa) capa = '';
+  capaUrl = ''; doRobo = {}; mostrarCapa();
   avisar('🤖 Robô lendo o link...');
   const r = await api('/api/admin/robo/analisar', 'POST', { texto,
-    atual: { titulo: $('titulo').value, descricao: $('descricao').value, temCapa: !!capa } });
+    atual: { titulo: $('titulo').value, descricao: $('descricao').value, categoria: $('categoria').value, temCapa: !!capa } });
+  if (texto !== $('link').value.trim()) return;
   const item = r?.itens?.[0]; if (!item) return;
   const p = item.preencher || {};
   if (p.titulo && !$('titulo').value) $('titulo').value = p.titulo;
   if (p.descricao && !$('descricao').value) $('descricao').value = p.descricao;
   if (p.categoria) $('categoria').value = p.categoria;
   if (p.idioma) $('idioma').value = p.idioma;
+  doRobo = p;
+  if (p.capa && !capa) { capa = p.capa; mostrarCapa(); }
   if (p.capaUrl && !capa) { capaUrl = p.capaUrl; mostrarCapa(); }
   if (p.ano && !$('ano').value) $('ano').value = p.ano; autor = p.autor || autor; roboInfo = item.robo;
   avisar(item.robo?.prova ? '🤖 ' + item.robo.prova : '🤖 Não achei com certeza — sem travar, confira os campos.');
