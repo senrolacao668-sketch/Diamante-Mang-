@@ -181,6 +181,23 @@ async function buscarShikimori(titulo, tipo) { // tipo: 'mangas' | 'animes' — 
   }));
 }
 
+
+async function buscarTVMaze(titulo) { // séries, grátis e sem chave
+  const url = 'https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(titulo);
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (Array.isArray(j) ? j : []).slice(0, 5).map(x => {
+    const s = x.show || {};
+    return {
+      fonte: 'TVMaze', titulos: [s.name].filter(Boolean), titulo: s.name || '',
+      descricao: String(s.summary || '').replace(/<[^>]+>/g, ''),
+      ano: s.premiered ? Number(s.premiered.slice(0, 4)) : null,
+      autor: '', capaUrl: s.image?.original || s.image?.medium || ''
+    };
+  });
+}
+
 async function buscarOpenLibrary(titulo, autor) {
   const q = encodeURIComponent(titulo + (autor ? ' ' + autor : ''));
   const url = 'https://openlibrary.org/search.json?limit=5' +
@@ -295,7 +312,8 @@ async function analisar({ link, textoColado = '', atual = {} }) {
     await tentar(() => buscarMangaDex(tituloPista));
     await tentar(() => buscarOpenLibrary(tituloPista));
   }
-  // Filmes/Séries: sem fonte externa por enquanto (decisão do Mestre).
+  else if (cat.categoria === 'Séries') await tentar(() => buscarTVMaze(tituloPista));
+  // Filmes: sem fonte externa por enquanto (as boas pedem chave).
 
   let vencedor = escolher(candidatos, tituloPista, anoPista);
   if (!vencedor) {
