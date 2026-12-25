@@ -1,6 +1,7 @@
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saúde da biblioteca</title>
 <style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px 12px 80px}button,a.b{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:9px 13px;margin:3px;font:inherit;text-decoration:none}button.on{background:#2f7bff}.c{border:1px solid #2f7bff;border-radius:14px;padding:10px;margin:8px 0;display:flex;gap:10px}.c img{width:60px;height:90px;object-fit:cover}.g{border:2px solid #ffb020;border-radius:16px;padding:6px;margin:10px 0}progress{width:100%}#aviso{position:fixed;left:8px;right:8px;bottom:8px;background:#ffe066;color:#111;border-radius:12px;padding:12px;z-index:9}#aviso:empty{display:none}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:10}#x{position:fixed;top:4px;right:4px;z-index:11}</style></head><body>
-<a class="b" href="/admin">⬅ Admin</a><h2>🤖 Robô 2 — saúde da biblioteca</h2><button id="ligar"></button><button id="tg">Testar Gemini</button><button id="zero">↺ Revisar tudo de novo</button>
+<a class="b" href="/admin">⬅ Admin</a><h2>🤖 Robô 2 — saúde da biblioteca</h2><div class="c" style="display:block"><b>👷‍♀️ Supervisora</b> <small id="cota"></small><div id="conversa" style="max-height:45vh;overflow:auto"></div><div id="ordens"></div><textarea id="fala" rows="2" style="width:96%;border-radius:12px;padding:8px;font:inherit" placeholder="Ex.: me dá o relatório"></textarea><button id="enviar">Enviar</button></div>
+<button id="ligar"></button><button id="tg">Testar Gemini</button><button id="zero">↺ Revisar tudo de novo</button>
 <p id="agora">Carregando...</p><progress id="barra" value="0" max="1"></progress><p id="resumo"></p><div id="abas"></div><div id="lista"></div><div id="aviso"></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
@@ -23,4 +24,11 @@ if(aba==='Soltos para juntar'){const box=el('div','','g');box.append(el('div',g.
 L.append(card(g[0]))})}
 $('ligar').onclick=()=>fazer('ligar',{ligado:!d.ligado});$('tg').onclick=()=>fazer('testar-gemini');$('zero').onclick=()=>confirm('Revisar a biblioteca toda de novo?')&&fazer('zerar');
 mostrar(true).catch(e=>diz(e.message));setInterval(()=>mostrar(false).catch(()=>{}),8000);
+let ultima='';
+async function sup(){const s=await api('/api/supervisora');$('cota').textContent=s.cota;
+const marca=JSON.stringify([s.chat,s.ordens]);if(marca===ultima)return;ultima=marca;
+$('conversa').replaceChildren(...s.chat.map(x=>{const p=el('p',(x.quem==='mestre'?'Você: ':'Supervisora: ')+x.texto);p.style.cssText='white-space:pre-wrap;color:'+(x.quem==='mestre'?'#7fd4ff':'#fff');return p}));$('conversa').scrollTop=1e6;
+$('ordens').replaceChildren(...s.ordens.map(o=>{const c=el('div','','g');c.append(el('div',o.texto));const r=permitir=>async()=>{try{await api('/api/supervisora/ordem/'+o.id,{permitir})}catch(e){diz(e.message)}await sup();await mostrar(true)};botao(c,'✅ Permitir',r(true));botao(c,'🚫 Negar',r(false));return c}))}
+$('enviar').onclick=async()=>{const texto=$('fala').value.trim();if(!texto)return;$('enviar').disabled=true;diz('A supervisora está pensando...');try{await api('/api/supervisora/falar',{texto});$('fala').value='';diz('')}catch(e){diz(e.message)}$('enviar').disabled=false;await sup()};
+sup().catch(()=>{});setInterval(()=>sup().catch(()=>{}),8000);
 </script></body></html>

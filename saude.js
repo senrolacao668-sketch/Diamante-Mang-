@@ -229,8 +229,8 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     await cont.updateOne({ _id: fica._id }, { $set: { reservas } });
     for (const o of outros) await cont.updateOne({ _id: o._id }, { $set: { status: 'Aguardando confirmação' } });
   });
-  rota('post', '/api/saude/desfazer/:id', async req => {
-    const x = obj(req.params.id) && await log.findOne({ _id: obj(req.params.id) }); if (!x) throw new Error('Já foi desfeito.');
+  async function desfazer(v) {
+    const x = obj(v) && await log.findOne({ _id: obj(v) }); if (!x) throw new Error('Já foi desfeito.');
     const d = x.desfazer;
     if (d.tipo === 'campos') { await cont.updateOne({ _id: obj(d.id) }, { $set: d.antes }); await marcar(d.id, { tentativas: 3, duvida: 'desfeito pelo Mestre' }); }
     if (d.tipo === 'juntar') {
@@ -241,7 +241,8 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     }
     if (d.tipo === 'repetido') { await cont.updateOne({ _id: obj(d.id) }, { $set: { reservas: d.reservas } }); for (const o of d.ocultos) await cont.updateOne({ _id: obj(o.id) }, { $set: { status: o.status } }); }
     await log.deleteOne({ _id: x._id });
-  });
+  }
+  rota('post', '/api/saude/desfazer/:id', async req => desfazer(req.params.id));
   rota('post', '/api/saude/excluir/:id', async req => {
     const c = await um(req.params.id);
     await lixo.deleteOne({ _id: c._id }); await lixo.insertOne({ _id: c._id, doc: c, titulo: c.titulo, manual: true, apagadoEm: new Date() });
@@ -252,5 +253,6 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     if (!await cont.findOne({ _id: x._id })) await cont.insertOne(x.doc);
     await lixo.deleteOne({ _id: x._id });
   });
+  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
   lixo.deleteMany({ manual: true, apagadoEm: { $lt: new Date(Date.now() - 2592e5) } })?.catch?.(() => {});
 };
