@@ -81,6 +81,15 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   async function revisar(c) {
     const id = String(c._id), tent = ((await fila.findOne({ _id: id }))?.tentativas || 0) + 1;
     agora = `Revisando: ${c.titulo}`;
+    if (c.capaUrl && !c.temCapa) {
+      const r = await fetch(c.capaUrl, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (r && (r.status === 404 || r.status === 410 || (r.ok && !/^image/.test(r.headers.get('content-type') || '')))) {
+        await cont.updateOne({ _id: c._id }, { $set: { capaUrl: '' } });
+        await anotar(`Capa não abria, vou procurar outra: ${c.titulo}`, { tipo: 'campos', id, antes: { capaUrl: c.capaUrl } });
+        c = { ...c, capaUrl: '' };
+      }
+      await marcar(id, { capaVista: true });
+    }
     let arq = c.capitulos?.[0]?.id || idDrive(c.link), f = arq ? await estadoLink(arq) : {};
     if (f.morto) {
       for (const link of c.reservas || []) if (!(await estadoLink(idDrive(link))).morto) {
@@ -180,6 +189,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
       if (await avaliarGrupo(lista, vistos)) return 3000;
       c = lista.filter(c => { const v = vistos.get(String(c._id)); return !v.feito && (v.tentativas || 0) < 3 && livre(c); }).sort((a, b) => (vistos.get(String(a._id)).tentativas || 0) - (vistos.get(String(b._id)).tentativas || 0))[0];
     }
+    if (!c) c = lista.find(x => { const v = vistos.get(String(x._id)); return livre(x) && ((x.capaUrl && !x.temCapa && !v.capaVista) || (v.link === 'quebrado' && Date.now() - v.quando > 864e5)); });
     if (!c) { agora = 'Tudo revisado. Vigiando conteúdos novos.'; return 60000; }
     try { await revisar(await um(String(c._id))); }
     catch (e) {
@@ -243,16 +253,41 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     await log.deleteOne({ _id: x._id });
   }
   rota('post', '/api/saude/desfazer/:id', async req => desfazer(req.params.id));
-  rota('post', '/api/saude/excluir/:id', async req => {
-    const c = await um(req.params.id);
+  async function trocarLink(id, link) {
+    const c = await um(id); link = String(link || '').trim();
+    if (!/^https:\/\/drive\.google\.com\//.test(link) || !idDrive(link)) throw new Error('Cole um link de arquivo ou pasta do Google Drive.');
+    if (c.capitulos) throw new Error('Este card é uma obra com capítulos: o link não pode ser trocado aqui.');
+    if ((await estadoLink(idDrive(link))).morto) throw new Error('Esse link novo não abre.');
+    await cont.updateOne({ _id: c._id }, { $set: { link } });
+    await anotar(`Troquei o link: ${c.titulo}`, { tipo: 'campos', id, antes: { link: c.link } });
+    await fila.deleteOne({ _id: id });
+  }
+  // Só apaga da lixeira a cópia cujos arquivos já estão em algum card da biblioteca
+  async function limparCopias() {
+    const em = new Set((await todos()).flatMap(c => c.capitulos ? c.capitulos.map(x => x.id) : [idDrive(c.link)]));
+    let n = 0;
+    for (const x of await lixo.find({}).toArray()) {
+      const ids = x.doc?.capitulos?.map(k => k.id) || [idDrive(x.doc?.link)];
+      if (ids.every(i => i && em.has(i))) { await lixo.deleteOne({ _id: x._id }); n++; }
+    }
+    return { aviso: `Apaguei ${n} cópias que já estão na biblioteca.` };
+  }
+  rota('post', '/api/saude/link/:id', async req => trocarLink(req.params.id, req.body?.link));
+  const esvaziar = async () => { await lixo.deleteMany({}); return { aviso: 'Lixeira esvaziada.' }; };
+  rota('post', '/api/saude/esvaziar', esvaziar);
+  rota('post', '/api/saude/limpar-copias', limparCopias);
+  rota('post', '/api/saude/apagar/:id', async req => { if (obj(req.params.id)) await lixo.deleteOne({ _id: obj(req.params.id) }); });
+  async function excluir(id) {
+    const c = await um(id);
     await lixo.deleteOne({ _id: c._id }); await lixo.insertOne({ _id: c._id, doc: c, titulo: c.titulo, manual: true, apagadoEm: new Date() });
-    await cont.deleteOne({ _id: c._id }); await fila.deleteOne({ _id: req.params.id });
-  });
+    await cont.deleteOne({ _id: c._id }); await fila.deleteOne({ _id: id });
+  }
+  rota('post', '/api/saude/excluir/:id', async req => excluir(req.params.id));
   rota('post', '/api/saude/restaurar/:id', async req => {
     const x = obj(req.params.id) && await lixo.findOne({ _id: obj(req.params.id) }); if (!x) throw new Error('Cópia não encontrada.');
     if (!await cont.findOne({ _id: x._id })) await cont.insertOne(x.doc);
     await lixo.deleteOne({ _id: x._id });
   });
-  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
+  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
   lixo.deleteMany({ manual: true, apagadoEm: { $lt: new Date(Date.now() - 2592e5) } })?.catch?.(() => {});
 };
