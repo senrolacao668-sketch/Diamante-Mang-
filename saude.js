@@ -90,14 +90,18 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
       }
       await marcar(id, { capaVista: true });
     }
-    let arq = c.capitulos?.[0]?.id || idDrive(c.link), f = arq ? await estadoLink(arq) : {};
+    let arq = c.capitulos?.[0]?.id || idDrive(c.link), f = !arq ? {} : c.linkOk === c.link ? await estadoLink(arq).catch(() => ({})) : await estadoLink(arq);
+    if (f.morto && arq) {
+      const p = await fetch(`https://drive.google.com/file/d/${arq}/view`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (c.linkOk === c.link || (p?.status === 200 && !String(p.url).includes('accounts.google'))) f = {};
+    }
     if (f.morto) {
       for (const link of c.reservas || []) if (!(await estadoLink(idDrive(link))).morto) {
         await cont.updateOne({ _id: c._id }, { $set: { link, reservas: c.reservas.filter(x => x !== link) } });
         await anotar(`Troquei pelo link reserva: ${c.titulo}`, { tipo: 'campos', id, antes: { link: c.link, reservas: c.reservas } });
         return marcar(id, { link: 'ok' });
       }
-      return marcar(id, { link: 'quebrado', tentativas: 3, duvida: 'link quebrado' });
+      return marcar(id, { link: 'quebrado', conferido: true, tentativas: 3, duvida: 'link quebrado' });
     }
     // Mesmo arquivo em dois cards: o segundo sai da vitrine, sem apagar
     if (c.status === 'Publicado') {
@@ -189,7 +193,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
       if (await avaliarGrupo(lista, vistos)) return 3000;
       c = lista.filter(c => { const v = vistos.get(String(c._id)); return !v.feito && (v.tentativas || 0) < 3 && livre(c); }).sort((a, b) => (vistos.get(String(a._id)).tentativas || 0) - (vistos.get(String(b._id)).tentativas || 0))[0];
     }
-    if (!c) c = lista.find(x => { const v = vistos.get(String(x._id)); return livre(x) && ((x.capaUrl && !x.temCapa && !v.capaVista) || (v.link === 'quebrado' && Date.now() - v.quando > 864e5)); });
+    if (!c) c = lista.find(x => { const v = vistos.get(String(x._id)); return livre(x) && ((x.capaUrl && !x.temCapa && !v.capaVista) || (v.link === 'quebrado' && (!v.conferido || Date.now() - v.quando > 864e5))); });
     if (!c) { agora = 'Tudo revisado. Vigiando conteúdos novos.'; return 60000; }
     try { await revisar(await um(String(c._id))); }
     catch (e) {
@@ -275,6 +279,16 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   rota('post', '/api/saude/link/:id', async req => trocarLink(req.params.id, req.body?.link));
   const esvaziar = async () => { await lixo.deleteMany({}); return { aviso: 'Lixeira esvaziada.' }; };
   rota('post', '/api/saude/esvaziar', esvaziar);
+  // O Mestre abriu e conferiu: sai do "quebrado" e o robô completa o card
+  async function linkBom(id) {
+    const c = await um(id);
+    await cont.updateOne({ _id: c._id }, { $set: { linkOk: c.link } });
+    await fila.deleteOne({ _id: id });
+    await anotar(`Link confirmado pelo Mestre: ${c.titulo}`, { tipo: 'campos', id, antes: { linkOk: c.linkOk || '' } });
+    revisar({ ...c, linkOk: c.link }).catch(e => console.error('Robô 2:', e.message));
+    return { aviso: 'Link confirmado. O robô vai completar o card.' };
+  }
+  rota('post', '/api/saude/link-bom/:id', async req => linkBom(req.params.id));
   rota('post', '/api/saude/limpar-copias', limparCopias);
   rota('post', '/api/saude/apagar/:id', async req => { if (obj(req.params.id)) await lixo.deleteOne({ _id: obj(req.params.id) }); });
   async function excluir(id) {
@@ -288,6 +302,6 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     if (!await cont.findOne({ _id: x._id })) await cont.insertOne(x.doc);
     await lixo.deleteOne({ _id: x._id });
   });
-  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
+  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, linkBom, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
   lixo.deleteMany({ manual: true, apagadoEm: { $lt: new Date(Date.now() - 2592e5) } })?.catch?.(() => {});
 };
