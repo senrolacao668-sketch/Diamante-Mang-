@@ -102,11 +102,12 @@ $('puxarLote').onclick = async () => {
   for (const [n, o] of lote.obras.entries()) {
     $('andamento').textContent = `🤖 ${n + 1} de ${lote.obras.length}: ${o.nome}`;
     const ja = atuais.find(c => c.link === o.link);
-    if (ja && (ja.status === 'Publicado' || (ja.capa && ja.descricao))) { repetidos++; continue; }
-    const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.link, contexto: lote.contexto, lote: true }))?.itens?.[0];
+    if (ja && (ja.status === 'Publicado' || (ja.capa && ja.descricao && ja.ano && ja.categoria))) { repetidos++; continue; }
+    const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.link, contexto: lote.contexto, limpo: o.ia, lote: true }))?.itens?.[0];
     const p = r?.preencher || {};
     if (ja) {
-      const novo = { ...ja, descricao: ja.descricao || p.descricao || '', ano: ja.ano || p.ano, robo: r?.robo || ja.robo,
+      const sujo = ja.titulo === o.nome || /^\W/.test(ja.titulo);
+      const novo = { ...ja, titulo: sujo && p.titulo ? p.titulo : ja.titulo, categoria: ja.categoria || p.categoria || '', descricao: ja.descricao || p.descricao || '', ano: ja.ano || p.ano, robo: r?.robo || ja.robo,
         capa: ja.capa || p.capa || '', capaUrl: ja.capa ? ja.capaUrl : p.capaUrl };
       (await api(`${CONTEUDOS}/${ja.id}`, 'PUT', novo)) ? completados++ : falhas++;
       mostrar(); continue;

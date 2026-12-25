@@ -1,4 +1,5 @@
 'use strict';
+const ia = require('./robo-ia');
 // Robô automático do Diamante Mangá — regra do Acervo adaptada.
 // Só preenche campo vazio, só com certeza alta, nunca trava a colagem.
 
@@ -34,7 +35,8 @@ function limparTitulo(nome) {
     .replace(/\b(z-?library|1080p|720p|480p|web-?dl|bluray|x264|x265|aac)\b/gi, ' ')
     .replace(/\p{Extended_Pictographic}/gu, ' ').replace(/(\bpor\s+)?@\S+/gi, ' ')
     .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim()
-    .replace(/^(hqs?|mang[aá]s?|livros?)\s*[-–:]\s*/i, '').replace(/^\d{1,3}\s*[-.)]\s+/, '').trim();
+    .replace(/^(hqs?|mang[aá]s?|livros?)\s*[-–:]\s*/i, '').replace(/^\d{1,3}\s*[-.)]\s+/, '')
+    .replace(/\bcomics\s+by\b.*$/i, '').replace(/^[\s\-–—_.:|]+|[\s\-–—_:|]+$/g, '').trim();
   return t;
 }
 
@@ -302,6 +304,10 @@ async function obrasDaPasta(link) {
   const pai = await lerDrive(driveId);
   const obras = (await listarPasta(driveId)).filter(f => f.mimeType === PASTA || f.mimeType === 'application/pdf' || /\.(pdf|epub|cbz|cbr)$/i.test(f.name)).map(f => ({
     nome: f.name, link: f.mimeType === PASTA ? 'https://drive.google.com/drive/folders/' + f.id : 'https://drive.google.com/file/d/' + f.id + '/view' }));
+  const grupos = [];
+  for (let i = 0; i < obras.length; i += 20) grupos.push(obras.slice(i, i + 20).map((o, n) => ({ id: i + n + 1, nome: o.nome })));
+  const limpos = await Promise.all(grupos.map(g => ia.limparTitulosIA(g)));
+  limpos.forEach(m => m?.forEach((v, id) => { if (obras[id - 1]) obras[id - 1].ia = v; }));
   return { contexto: pai?.name || '', obras };
 }
 // A primeira página do primeiro volume é a capa. Guardada como imagem: o link do Drive vence
@@ -354,8 +360,11 @@ const melhor = (lista, titulo) => lista.map(x => ({ ...x, nota: parecido(x.titul
   .filter(x => x.nota >= 0.8 && (x.descricao || x.capaUrl)).sort((a, b) => b.nota - a.nota || !!b.descricao - !!a.descricao)[0] || null;
 async function buscarGoogle(titulo) {
   const chave = process.env.GOOGLE_BOOKS_KEY || process.env.GOOGLE_BOOKS_API_KEY;
-  if (!chave) return null;
-  const j = await pegar('https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({ q: 'intitle:' + titulo, langRestrict: 'pt', maxResults: 5, key: chave }));
+  const daCasa = async () => melhor((await ia.buscarGoogleBooksCasa(titulo)) || [], titulo);
+  if (!chave) return daCasa();
+  let j;
+  try { j = await pegar('https://www.googleapis.com/books/v1/volumes?' + new URLSearchParams({ q: 'intitle:' + titulo, langRestrict: 'pt', maxResults: 5, key: chave })); }
+  catch (e) { const reserva = await daCasa(); if (reserva) return reserva; throw e; }
   return melhor((j.items || []).map(({ volumeInfo: v }) => ({ fonte: 'Google Books', titulo: v.title || '', descricao: semHtml(v.description),
     ano: Number(String(v.publishedDate || '').slice(0, 4)) || null, autor: v.authors?.[0] || '',
     capaUrl: (v.imageLinks?.thumbnail || '').replace('http://', 'https://') })), titulo);
@@ -375,7 +384,7 @@ async function buscarISBN(texto) {
   return { fonte: 'BrasilAPI', titulo: b.title || '', descricao: b.synopsis || '', ano: b.year || null, autor: b.authors?.[0] || '', capaUrl: b.cover_url || '', nota: 1 };
 }
 
-async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
+async function analisar({ link, textoColado = '', atual = {}, contexto = '', limpo = null }) {
   const motivos = [];
   const { driveId, driveTipo } = driveDoLink(link);
   const drive = await lerDrive(driveId).catch(() => null);
@@ -383,7 +392,7 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
     ') — conferir "qualquer pessoa com o link"');
   const nomeDrive = drive?.name || '';
   const msg = lerMensagem(textoColado);
-  const tituloPista = limparTitulo(msg.titulo) || limparTitulo(nomeDrive) ||
+  let tituloPista = limparTitulo(msg.titulo) || limparTitulo(nomeDrive) ||
     atual.titulo || '';
   let dentro = [], capaPagina = '';
   if (driveTipo === 'pasta') {
@@ -398,11 +407,23 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
     } catch (e) { motivos.push(e.message); }
   } else if (drive?.name) capaPagina = await capaDoDrive({ id: driveId, thumbnailLink: drive.thumbnailLink }, motivos);
   const pista = [textoColado, contexto, nomeDrive, ...dentro.slice(0, 40).map(f => f.name)].join('\n');
-  const anoPista = msg.ano || anoDaPista(nomeDrive);
+  let anoPista = msg.ano || anoDaPista(nomeDrive);
   const cat = pontuarCategoria(pista);
   if (!cat.categoria && dentro.some(f => /\.(cbz|cbr)$/i.test(f.name))) Object.assign(cat, { categoria: 'HQs', certeza: true });
   if (/\bhqs?\b|quadrinhos/i.test(contexto)) Object.assign(cat, { categoria: /^\s*livro\b/i.test(nomeDrive) ? 'Livros' : 'HQs', certeza: true });
-  const nomes = variantes(tituloPista);
+  let nomes = variantes(tituloPista);
+  const dicaIA = limpo?.tituloLimpo ? limpo : (await ia.limparTitulosIA([{ id: 1, nome: nomeDrive || tituloPista,
+    arquivos: dentro.map(f => f.name), categoriaAtual: atual.categoria, anoAtual: atual.ano || anoPista }]))?.get(1);
+  if (dicaIA) {
+    const certa = dicaIA.confianca === 'alta' && !dicaIA.conferir?.length;
+    const nomeIA = String(dicaIA.tituloLimpo).slice(0, 200);
+    nomes = [...new Set([nomeIA, ...nomes])].slice(0, 4);
+    if (certa) {
+      tituloPista = nomeIA;
+      if (!anoPista && Number.isInteger(dicaIA.anoProvavel)) anoPista = dicaIA.anoProvavel;
+      if (!cat.certeza && dicaIA.categoriaProvavel) Object.assign(cat, { categoria: dicaIA.categoriaProvavel, certeza: true });
+    } else motivos.push('confira no card: a IA não teve certeza (' + nomeIA + ')');
+  }
   const dica = cat.categoria === 'HQs' ? 'quadrinhos' : cat.categoria === 'Mangá Anime' ? 'mangá' : '';
   let wiki = null;
   for (const n of nomes) {
@@ -511,6 +532,16 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   }
   const achou = [isbn, google, vine].filter(Boolean).map(x => x.fonte);
   if (achou.length) { const i = motivos.findIndex(m => m.startsWith('nenhuma fonte casou')); if (i >= 0) motivos.splice(i, 1); }
+  const semDesc = !(preencher.descricao || atual.descricao), semAno = !(preencher.ano || atual.ano);
+  if (tituloPista && (semDesc || semAno)) {
+    const web = await ia.buscarDescricaoIA(tituloPista, preencher.categoria || atual.categoria);
+    const casa = t => [t, ...t.split(/\s*[|–—:]\s*|\s+-\s+/)].some(p => nomes.some(n => parecido(p, n) >= 0.8));
+    const boas = (web?.resultados || []).filter(r => casa(r.titulo)).slice(0, 3);
+    const resumo = boas.length ? await ia.resumirIA(tituloPista, boas.map(r => r.trecho)) : null;
+    if (resumo?.descricao && semDesc) { preencher.descricao = resumo.descricao; motivos.push('descrição resumida da web, confira: ' + boas[0].url); }
+    if (resumo?.ano && semAno) { preencher.ano = resumo.ano; motivos.push('ano achado na web, confira'); }
+    if (web && !boas.length) motivos.push('a busca na web não casou com o título');
+  }
   const falta = [!(preencher.descricao || atual.descricao) && 'descrição', !(preencher.capa || preencher.capaUrl || atual.temCapa) && 'capa',
     !(preencher.categoria || atual.categoria) && 'categoria'].filter(Boolean);
   if (falta.length) motivos.push('faltou ' + falta.join(', '));
