@@ -9,7 +9,7 @@ async function api(rota, metodo = 'GET', dados) {
   } catch { avisar('Não consegui falar com o servidor.'); }
 }
 const CONTEUDOS = '/api/admin/conteudos';
-let capa = '', capaUrl = '', autor = '', roboInfo = null, editando = null, tempo;
+let capa = '', capaUrl = '', autor = '', roboInfo = null, editando = null, statusEditando = '', tempo;
 
 function avisar(t) {
   $('aviso').textContent = t;
@@ -34,10 +34,10 @@ async function guardar(status) {
   if (status === 'Publicado' && !$('categoria').value) return avisar('Escolha a categoria antes de publicar.');
   if (status === 'Publicado' && !titulo) return avisar('Escreva o título antes de publicar.');
   const item = { link, titulo, descricao: $('descricao').value.trim(),
-    capa, capaUrl, textoColado, ano: $('ano').value, autor, robo: roboInfo, categoria: $('categoria').value, idioma: $('idioma').value, status };
+    capa, capaUrl, textoColado, categoria: $('categoria').value || (editando ? '' : localStorage.getItem('dm-trava') || ''), ano: $('ano').value, autor, robo: roboInfo, idioma: $('idioma').value, status };
   if (!await api(editando ? `${CONTEUDOS}/${editando}` : CONTEUDOS, editando ? 'PUT' : 'POST', item)) return;
   ['link','titulo','descricao','capa','ano','categoria'].forEach(i => $(i).value = '');
-  capa = ''; capaUrl = ''; autor = ''; roboInfo = null; editando = null; ultimoLink = ''; doRobo = {}; mostrarCapa(); mostrar();
+  capa = ''; capaUrl = ''; autor = ''; roboInfo = null; editando = null; statusEditando = ''; ultimoLink = ''; doRobo = {}; mostrarCapa(); mostrar();
   avisar(status === 'Publicado' ? 'Publicado na aba do usuário.' : 'Enviado. Falta você confirmar na lista.');
 }
 function linha(caixa, filhos, botoes) {
@@ -48,7 +48,7 @@ function linha(caixa, filhos, botoes) {
 }
 function capaDe(c) { const i = el('img'); i.src = c.capa || 'img/diamante.jpg'; i.alt = ''; i.loading = 'lazy'; return i; }
 function editar(c) {
-  editando = c.id; capa = c.capa; capaUrl = ''; autor = c.autor || ''; roboInfo = c.robo || null;
+  statusEditando = c.status; editando = c.id; capa = c.capa; capaUrl = ''; autor = c.autor || ''; roboInfo = c.robo || null;
   $('ano').value = c.ano || '';
   ['link','titulo','descricao','categoria','idioma'].forEach(i => $(i).value = c[i]);
   mostrarCapa(); scrollTo(0, 0);
@@ -66,7 +66,7 @@ function botoesDe(c, fechar = () => {}) {
 }
 function cartao(c) {
   const d = el('div', 'item');
-  d.append(capaDe(c), el('b', '', c.titulo), botoesDe(c));
+  d.append(capaDe(c), el('b', '', c.titulo), el('small', '', [c.categoria || '⚠️ sem categoria', c.capitulos && c.capitulos.length + ' capítulos'].filter(Boolean).join(' • ')), botoesDe(c));
   d.onclick = () => abrirFicha(c);
   return d;
 }
@@ -90,35 +90,57 @@ function conferir(c, funcao) {
   sair.onclick = () => caixa.remove();
   caixa.append(quadro, sair); document.body.append(caixa);
 }
-// Lote: uma obra por vez; a falha de uma não para as outras
-$('puxarLote').onclick = async () => {
-  const link = $('lote').value.trim(), botao = $('puxarLote');
-  if (!link) return avisar('Cole o link da pasta.');
-  botao.disabled = true; $('andamento').textContent = 'Abrindo a pasta...';
-  const lote = await api('/api/admin/robo/lote', 'POST', { link });
-  const atuais = lote && await api(CONTEUDOS);
-  if (!atuais) { botao.disabled = false; return $('andamento').textContent = 'Não consegui abrir o lote.'; }
-  let completados = 0, novos = 0, repetidos = 0, falhas = 0;
-  for (const [n, o] of lote.obras.entries()) {
-    $('andamento').textContent = `🤖 ${n + 1} de ${lote.obras.length}: ${o.nome}`;
-    const ja = atuais.find(c => c.link === o.link);
-    if (ja && (ja.status === 'Publicado' || (ja.capa && ja.descricao && ja.ano && ja.categoria))) { repetidos++; continue; }
-    const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.link, contexto: lote.contexto, limpo: o.ia, lote: true }))?.itens?.[0];
-    const p = r?.preencher || {};
-    if (ja) {
-      const sujo = ja.titulo === o.nome || /^\W/.test(ja.titulo);
-      const novo = { ...ja, titulo: sujo && p.titulo ? p.titulo : ja.titulo, categoria: ja.categoria || p.categoria || '', descricao: ja.descricao || p.descricao || '', ano: ja.ano || p.ano, robo: r?.robo || ja.robo,
-        capa: ja.capa || p.capa || '', capaUrl: ja.capa ? ja.capaUrl : p.capaUrl };
-      (await api(`${CONTEUDOS}/${ja.id}`, 'PUT', novo)) ? completados++ : falhas++;
-      mostrar(); continue;
+// Categoria travada: vale para tudo que entrar até voltar ao Automático
+const trava = el('select');
+trava.add(new Option('🤖 Categoria automática', ''));
+[...$('categoria').options].filter(o => o.value).forEach(o => trava.add(new Option('🔒 ' + o.text, o.value)));
+trava.value = localStorage.getItem('dm-trava') || '';
+trava.onchange = () => localStorage.setItem('dm-trava', trava.value);
+$('lote').before(trava);
+// Os dois campos usam o mesmo caminho: divide por obra e tudo cai em Aguardando
+let importando = false;
+async function importar(link, texto) {
+  if (importando) return avisar('Espere o robô terminar.');
+  importando = true; $('puxarLote').disabled = true;
+  const andamento = t => { $('andamento').textContent = t; avisar(t); };
+  andamento('🤖 Abrindo o link...');
+  try {
+    const lote = await api('/api/admin/robo/lote', 'POST', { link, texto });
+    const atuais = lote && await api(CONTEUDOS);
+    if (!atuais) return andamento('Não consegui abrir o link.');
+    const obras = lote.obras.sort((a, b) => (b.capitulos?.length || 0) - (a.capitulos?.length || 0));
+    let novos = 0, completados = 0, repetidos = 0, falhas = 0, herdada = '';
+    for (const [n, o] of obras.entries()) {
+      $('andamento').textContent = `🤖 ${n + 1} de ${obras.length}: ${o.nome}`;
+      const ja = atuais.find(c => c.link === o.link);
+      const temNovos = ja && o.capitulos && o.capitulos.length !== ja.capitulos?.length;
+      if (ja && !temNovos && (ja.status === 'Publicado' || (ja.capa && ja.descricao && ja.ano && ja.categoria))) { herdada ||= ja.categoria; repetidos++; continue; }
+      const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.analisar || o.link, contexto: lote.contexto, lote: true,
+        limpo: o.capitulos ? { ...o.ia, tituloLimpo: o.ia?.tituloLimpo || o.nome } : o.ia }))?.itens?.[0];
+      const p = r?.preencher || {}, motivos = [...(r?.robo?.motivos || ['o robô não conseguiu ler esta obra'])];
+      // A sinopse da sua mensagem vai para a obra principal
+      const m = n === 0 && (o.capitulos || obras.length === 1) ? lote.msg : {};
+      let categoria = trava.value || p.categoria || o.ia?.categoriaProvavel || '';
+      if (!categoria && herdada) { categoria = herdada; motivos.push('categoria copiada da coleção: confira'); }
+      if (!categoria) motivos.push('escolha a categoria');
+      herdada ||= categoria;
+      const achado = { titulo: o.capitulos ? o.ia?.tituloLimpo || o.nome : m.titulo && obras.length === 1 ? m.titulo : p.titulo || o.nome,
+        descricao: m.descricao || p.descricao || '', ano: m.ano || p.ano, autor: m.autor || p.autor || '' };
+      const robo = { ...r?.robo, motivos };
+      const salvo = ja
+        ? await api(`${CONTEUDOS}/${ja.id}`, 'PUT', { ...ja, descricao: ja.descricao || achado.descricao, ano: ja.ano || achado.ano, categoria: ja.categoria || categoria,
+            capa: ja.capa || p.capa || '', capaUrl: ja.capa ? ja.capaUrl : p.capaUrl, capitulos: o.capitulos || ja.capitulos, robo })
+        : await api(CONTEUDOS, 'POST', { ...p, ...achado, categoria, link: o.link, capitulos: o.capitulos, textoColado: n === 0 ? texto : '',
+            idioma: p.idioma || 'Português', robo, status: 'Aguardando confirmação' });
+      if (!salvo) falhas++; else { ja ? completados++ : novos++; mostrar(); }
     }
-    const salvo = await api(CONTEUDOS, 'POST', { ...p, link: o.link, titulo: p.titulo || o.nome, idioma: p.idioma || 'Português',
-      robo: r?.robo || { motivos: ['o robô não conseguiu ler esta obra'] }, status: 'Aguardando confirmação' });
-    salvo ? novos++ : falhas++;
-    if (salvo) mostrar();
-  }
-  $('andamento').textContent = `Pronto: ${novos} novas, ${completados} revisadas, ${repetidos} repetidas, ${falhas} com falha.`;
-  botao.disabled = false;
+    andamento(`Pronto: ${novos} novas em Aguardando, ${completados} revisadas, ${repetidos} repetidas, ${falhas} com falha.`);
+  } finally { importando = false; $('puxarLote').disabled = false; }
+}
+$('puxarLote').onclick = () => {
+  const link = $('lote').value.trim();
+  if (!link) return avisar('Cole o link da pasta.');
+  importar(link, '');
 };
 async function mostrar() {
   const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
@@ -136,7 +158,8 @@ async function mostrar() {
       [['Liberar', 'sim', decidir('Liberado')], ['Rejeitar', 'nao', decidir('Rejeitado')]]);
   });
 }
-$('publicar').onclick = () => guardar('Publicado');
+$('publicar').onclick = () => guardar(editando && statusEditando === 'Publicado' ? 'Publicado' : 'Aguardando confirmação');
+$('publicar').lastElementChild && ($('publicar').lastElementChild.textContent = 'Vai para Aguardando confirmação');
 $('atualizar').onclick = mostrar;
 $('capa').onchange = e => {
   const arquivo = e.target.files[0];
@@ -157,6 +180,13 @@ async function roboAoColar() {
   const texto = $('link').value.trim();
   if (!/https?:\/\//.test(texto) || texto === ultimoLink) return;
   ultimoLink = texto;
+  const drive = texto.match(/https?:\/\/drive\.google\.com\/[^\s<>"']+/);
+  if (drive && !editando) {
+    if (importando) { ultimoLink = ''; return avisar('Espere o robô terminar.'); }
+    await importar(drive[0], texto);
+    if ($('link').value.trim() === texto) { $('link').value = ''; ultimoLink = ''; }
+    return;
+  }
   // Link novo: limpa só o que o próprio robô tinha preenchido
   for (const [k, v] of Object.entries(doRobo)) if (k !== 'idioma' && $(k)?.value === String(v)) $(k).value = '';
   if (doRobo.capa && capa === doRobo.capa) capa = '';

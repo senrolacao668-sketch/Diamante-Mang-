@@ -297,18 +297,58 @@ async function listarPasta(id) {
   } while (pageToken && itens.length < 1000);
   return itens;
 }
-// Cada subpasta (ou arquivo solto) vira uma obra do lote
+// Junta edições numeradas do mesmo nome e divide pastas (também pasta dentro de pasta)
+const EH_LIVRO = f => f.mimeType === 'application/pdf' || /\.(pdf|epub|cbz|cbr)$/i.test(f.name);
+const linkPasta = id => 'https://drive.google.com/drive/folders/' + id;
+const linkArquivo = id => 'https://drive.google.com/file/d/' + id + '/view';
+const semExt = n => n.replace(/\.(pdf|epub|cbz|cbr)$/i, '').trim();
+function numeracao(nome) {
+  const m = semExt(nome).match(/^(.*?)(?:\s*[-–—_]\s*|\s*#\s*|\s+(?=\d{1,3}(?:\s*\([^)]*\))?$)|^)(\d{1,4})(?:\s*\([^)]*\))?$/);
+  return m && { base: m[1].replace(/[\s\-–—_#.]+$/, '').trim(), n: Number(m[2]) };
+}
+function agrupar(arquivos, nomePasta) {
+  const series = new Map(), soltos = [];
+  for (const f of arquivos) {
+    const x = numeracao(f.name);
+    if (!x) { soltos.push(f); continue; }
+    const nome = /^(cap([ií]tulo)?\.?|vol(ume)?\.?|edi[çc][ãa]o|parte|n[úu]mero)?$/i.test(x.base) ? nomePasta : x.base;
+    const k = nome.toLowerCase();
+    if (!series.has(k)) series.set(k, { nome, itens: [] });
+    series.get(k).itens.push({ f, n: x.n });
+  }
+  for (const [k, g] of series) if (g.itens.length < 2) { soltos.push(g.itens[0].f); series.delete(k); }
+  return { series: [...series.values()], soltos };
+}
+async function varrer(id, nomePasta, raiz, saida, nivel) {
+  const itens = await listarPasta(id);
+  const pastas = itens.filter(f => f.mimeType === PASTA), { series, soltos } = agrupar(itens.filter(EH_LIVRO), nomePasta);
+  // Pasta simples (um só título dentro) continua sendo um card só
+  if (!raiz && !pastas.length && series.length <= 1) {
+    if (series.length || soltos.length) saida.push({ nome: nomePasta, link: linkPasta(id) });
+    return;
+  }
+  for (const g of series) {
+    const caps = g.itens.sort((a, b) => a.n - b.n).map(({ f }) => ({ id: f.id, nome: f.name }));
+    saida.push({ nome: g.nome, link: linkPasta(id) + '#serie=' + encodeURIComponent(g.nome.toLowerCase()), analisar: linkArquivo(caps[0].id), capitulos: caps });
+  }
+  soltos.forEach(f => saida.push({ nome: semExt(f.name), link: linkArquivo(f.id) }));
+  for (const p of pastas) {
+    if (nivel >= 4 || saida.length >= 500) saida.push({ nome: p.name, link: linkPasta(p.id) });
+    else await varrer(p.id, p.name, false, saida, nivel + 1);
+  }
+}
 async function obrasDaPasta(link) {
   const { driveId, driveTipo } = driveDoLink(String(link).replace(/\/u\/\d+\//, '/'));
-  if (driveTipo !== 'pasta') throw new Error('No lote, cole o link de uma PASTA do Drive.');
+  if (!driveId) throw new Error('Cole um link de pasta ou arquivo do Drive.');
   const pai = await lerDrive(driveId);
-  const obras = (await listarPasta(driveId)).filter(f => f.mimeType === PASTA || f.mimeType === 'application/pdf' || /\.(pdf|epub|cbz|cbr)$/i.test(f.name)).map(f => ({
-    nome: f.name, link: f.mimeType === PASTA ? 'https://drive.google.com/drive/folders/' + f.id : 'https://drive.google.com/file/d/' + f.id + '/view' }));
+  const obras = [];
+  if (driveTipo === 'pasta') await varrer(driveId, pai?.name || 'Coleção', true, obras, 0);
+  else obras.push({ nome: semExt(pai?.name || 'Sem título'), link: linkArquivo(driveId) });
   const grupos = [];
   for (let i = 0; i < obras.length; i += 20) grupos.push(obras.slice(i, i + 20).map((o, n) => ({ id: i + n + 1, nome: o.nome })));
   const limpos = await Promise.all(grupos.map(g => ia.limparTitulosIA(g)));
   limpos.forEach(m => m?.forEach((v, id) => { if (obras[id - 1]) obras[id - 1].ia = v; }));
-  return { contexto: pai?.name || '', obras };
+  return { contexto: driveTipo === 'pasta' ? pai?.name || '' : '', obras };
 }
 // A primeira página do primeiro volume é a capa. Guardada como imagem: o link do Drive vence
 async function capaDoDrive(arq, motivos) {
@@ -562,3 +602,4 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '', lim
 module.exports.analisar = analisar;
 module.exports.obrasDaPasta = obrasDaPasta;
 module.exports.lerMensagem = lerMensagem;
+module.exports.agrupar = agrupar;

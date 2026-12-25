@@ -110,6 +110,7 @@ function montar(b = {}) {
   c.textoColado = String(b.textoColado || '').slice(0, 8000);
   c.ano = Number(b.ano) || null; c.autor = String(b.autor || '').slice(0, 200);
   if (b.robo && typeof b.robo === 'object') c.robo = b.robo;
+  if (Array.isArray(b.capitulos) && b.capitulos.length) c.capitulos = b.capitulos.filter(x => /^[\w-]+$/.test(x?.id)).slice(0, 1000).map(x => ({ id: x.id, nome: String(x.nome || '').slice(0, 200) }));
   return c;
 }
 
@@ -123,7 +124,7 @@ app.post('/api/admin/robo/analisar', soAdmin, async (req, res) => {
   res.json({ itens });
 });
 app.post('/api/admin/robo/lote', soAdmin, async (req, res) => {
-  try { res.json(await robo.obrasDaPasta(String(req.body?.link || '').trim())); }
+  try { res.json({ ...await robo.obrasDaPasta(String(req.body?.link || '').trim()), msg: robo.lerMensagem(String(req.body?.texto || '').slice(0, 8000)) }); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
 app.get('/api/conteudos', soLiberado, async (req, res) => res.json((await listar({ status: 'Publicado' })).map(saida)));
@@ -204,6 +205,12 @@ async function metadados(arquivo) {
 }
 app.get('/api/leitor/:id', soLiberado, async (req, res) => {
   if (!CHAVE) return res.status(503).json({ erro: 'Falta a DRIVE_API_KEY no Render.' });
+  // Coleção juntada pelo robô: os capítulos vêm guardados no card
+  if (!req.query.item && id(req)) {
+    const c = await conteudos.findOne({ _id: id(req) });
+    if (c?.capitulos?.length && (c.status === 'Publicado' || ehAdmin(req)))
+      return res.json({ tipo: 'pasta', itens: c.capitulos.map(x => ({ nome: x.nome, item: x.id, s: assinar(`${req.params.id}:${x.id}`) })) });
+  }
   const arquivo = await alvo(req), f = arquivo && await metadados(arquivo);
   if (!f) return res.status(404).json({ erro: 'Não consegui abrir. Confira se o link está como "Qualquer pessoa com o link".' });
   if (tipoDe(f) !== 'pasta') return res.json({ tipo: tipoDe(f), arquivo: f.id });
