@@ -98,18 +98,25 @@ $('puxarLote').onclick = async () => {
   const lote = await api('/api/admin/robo/lote', 'POST', { link });
   const atuais = lote && await api(CONTEUDOS);
   if (!atuais) { botao.disabled = false; return $('andamento').textContent = 'Não consegui abrir o lote.'; }
-  let novos = 0, repetidos = 0, falhas = 0;
+  let completados = 0, novos = 0, repetidos = 0, falhas = 0;
   for (const [n, o] of lote.obras.entries()) {
     $('andamento').textContent = `🤖 ${n + 1} de ${lote.obras.length}: ${o.nome}`;
-    if (atuais.some(c => c.link === o.link)) { repetidos++; continue; }
+    const ja = atuais.find(c => c.link === o.link);
+    if (ja && (ja.status === 'Publicado' || (ja.capa && ja.descricao))) { repetidos++; continue; }
     const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.link, contexto: lote.contexto, lote: true }))?.itens?.[0];
     const p = r?.preencher || {};
+    if (ja) {
+      const novo = { ...ja, descricao: ja.descricao || p.descricao || '', ano: ja.ano || p.ano, robo: r?.robo || ja.robo,
+        capa: ja.capa || p.capa || '', capaUrl: ja.capa ? ja.capaUrl : p.capaUrl };
+      (await api(`${CONTEUDOS}/${ja.id}`, 'PUT', novo)) ? completados++ : falhas++;
+      mostrar(); continue;
+    }
     const salvo = await api(CONTEUDOS, 'POST', { ...p, link: o.link, titulo: p.titulo || o.nome, idioma: p.idioma || 'Português',
       robo: r?.robo || { motivos: ['o robô não conseguiu ler esta obra'] }, status: 'Aguardando confirmação' });
     salvo ? novos++ : falhas++;
     if (salvo) mostrar();
   }
-  $('andamento').textContent = `Pronto: ${novos} novas, ${repetidos} repetidas, ${falhas} com falha.`;
+  $('andamento').textContent = `Pronto: ${novos} novas, ${completados} revisadas, ${repetidos} repetidas, ${falhas} com falha.`;
   botao.disabled = false;
 };
 async function mostrar() {

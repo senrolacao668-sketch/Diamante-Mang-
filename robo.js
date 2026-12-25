@@ -32,7 +32,7 @@ function limparTitulo(nome) {
     .replace(/\.(pdf|epub|cbz|cbr|txt|mp4|mkv|avi|zip|rar)$/i, '')
     .replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ')
     .replace(/\b(z-?library|1080p|720p|480p|web-?dl|bluray|x264|x265|aac)\b/gi, ' ')
-    .replace(/\p{Extended_Pictographic}/gu, ' ')
+    .replace(/\p{Extended_Pictographic}/gu, ' ').replace(/(\bpor\s+)?@\S+/gi, ' ')
     .replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(hqs?|mang[aá]s?|livros?)\s*[-–:]\s*/i, '').replace(/^\d{1,3}\s*[-.)]\s+/, '').trim();
   return t;
@@ -305,25 +305,39 @@ async function obrasDaPasta(link) {
   return { contexto: pai?.name || '', obras };
 }
 // A primeira página do primeiro volume é a capa. Guardada como imagem: o link do Drive vence
-async function capaDoDrive(url) {
-  try {
-    const r = await fetch(url.replace(/=s\d+$/, '=s500'), { signal: AbortSignal.timeout(10000) });
-    const bytes = Buffer.from(await r.arrayBuffer());
-    const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
-    return r.ok && jpg && bytes.length < 600000 ? 'data:image/jpeg;base64,' + bytes.toString('base64') : '';
-  } catch { return ''; }
+async function capaDoDrive(arq, motivos) {
+  const fontes = [arq.thumbnailLink?.replace(/=s\d+$/, '=s500'), arq.id && 'https://drive.google.com/thumbnail?id=' + arq.id + '&sz=w500'].filter(Boolean);
+  let porque = 'sem miniatura';
+  for (const url of [...fontes, ...fontes]) {
+    try {
+      const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(12000) });
+      const b = Buffer.from(await r.arrayBuffer());
+      const tipo = b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : b[0] === 0x89 && b[1] === 0x50 ? 'png' : '';
+      if (r.ok && tipo && b.length > 3000 && b.length < 1400000) return 'data:image/' + tipo + ';base64,' + b.toString('base64');
+      porque = 'código ' + r.status;
+      if (r.status === 429) await new Promise(ok => setTimeout(ok, 2000));
+    } catch { porque = 'demorou demais'; }
+  }
+  motivos.push('a capa do Drive não veio (' + porque + ')');
+  return '';
 }
+// Nomes para procurar: sem ano, sem "v5", sem crédito, e o subtítulo sozinho
+function variantes(t) {
+  const base = t.replace(/\b(19|20)\d{2}\b|\bv\d+\b/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s:–-]+|[\s:–-]+$/g, '');
+  const partes = base.split(/\s*:\s*|\s+[-–]\s+/);
+  return [...new Set([base, partes.length > 1 ? partes.at(-1) : '', partes[0]])].filter(x => x.length > 3).slice(0, 3);
+}
+
 // Wikipédia em português: sinopse, capa e que tipo de obra é
 async function buscarWiki(titulo, dica) {
   const q = new URLSearchParams({ action: 'query', format: 'json', generator: 'search', gsrsearch: titulo + ' ' + dica, gsrlimit: 5,
-    prop: 'extracts|pageimages', exintro: 1, explaintext: 1, exlimit: 5, piprop: 'thumbnail', pithumbsize: 500, pilicense: 'any' });
-  const r = await fetch('https://pt.wikipedia.org/w/api.php?' + q, { headers: UA, signal: AbortSignal.timeout(8000) });
-  if (!r.ok) return null;
-  const lista = Object.values((await r.json()).query?.pages || {}).sort((a, b) => a.index - b.index).map(p => {
+    prop: 'extracts|pageimages', exintro: 1, explaintext: 1, exlimit: 5, piprop: 'thumbnail|name', pithumbsize: 500, pilicense: 'any' });
+  const j = await pegar('https://pt.wikipedia.org/w/api.php?' + q);
+  const lista = Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).map(p => {
     const inicio = semAcento(p.extract).slice(0, 400);
     const categoria = /\bmanga\b/.test(inicio) ? 'Mangá Anime' : /quadrinhos|comic|marvel|dc comics/.test(inicio) ? 'HQs'
       : /\b(romance|livro)\b/.test(inicio) ? 'Livros' : '';
-    return { titulo: p.title, descricao: p.extract || '', capaUrl: p.thumbnail?.source || '', categoria, nota: parecido(p.title.replace(/\([^)]*\)/g, ''), titulo) };
+    return { titulo: p.title, descricao: p.extract || '', capaUrl: /\.jpe?g$/i.test(p.pageimage || '') && !/sem.?imagem|no.?image/i.test(p.pageimage) ? p.thumbnail?.source || '' : '', categoria, nota: parecido(p.title.replace(/\([^)]*\)/g, ''), titulo) };
   });
   return lista.filter(x => x.categoria && x.nota >= 0.6).sort((a, b) => b.nota - a.nota)[0] || null;
 }
@@ -331,7 +345,8 @@ async function buscarWiki(titulo, dica) {
 // --- Fontes com chave (ficam no Render) e BrasilAPI ---------------------------
 const semHtml = t => String(t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 async function pegar(url) {
-  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  let r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  if (r.status === 429) { await new Promise(ok => setTimeout(ok, 2500)); r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) }); }
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
@@ -374,20 +389,28 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   if (driveTipo === 'pasta') {
     try {
       dentro = await listarPasta(driveId);
-      let arq = dentro.find(f => f.mimeType !== PASTA && f.thumbnailLink);
-      const sub = !arq && dentro.find(f => f.mimeType === PASTA);
-      if (sub) arq = (await listarPasta(sub.id)).find(f => f.thumbnailLink);
-      if (arq) capaPagina = await capaDoDrive(arq.thumbnailLink);
+      const ehObra = f => f.mimeType === 'application/pdf' || /\.(pdf|cbz|cbr|epub)$/i.test(f.name);
+      let arqs = dentro.filter(ehObra);
+      const sub = !arqs.length && dentro.find(f => f.mimeType === PASTA);
+      if (sub) arqs = (await listarPasta(sub.id)).filter(ehObra);
+      for (const a of arqs.slice(0, 2)) if (!capaPagina) capaPagina = await capaDoDrive(a, motivos);
+      if (capaPagina) for (let i = motivos.length - 1; i >= 0; i--) if (motivos[i].startsWith('a capa do Drive')) motivos.splice(i, 1);
     } catch (e) { motivos.push(e.message); }
-  } else if (drive?.thumbnailLink) capaPagina = await capaDoDrive(drive.thumbnailLink);
+  } else if (drive?.name) capaPagina = await capaDoDrive({ id: driveId, thumbnailLink: drive.thumbnailLink }, motivos);
   const pista = [textoColado, contexto, nomeDrive, ...dentro.slice(0, 40).map(f => f.name)].join('\n');
   const anoPista = msg.ano || anoDaPista(nomeDrive);
   const cat = pontuarCategoria(pista);
   if (!cat.categoria && dentro.some(f => /\.(cbz|cbr)$/i.test(f.name))) Object.assign(cat, { categoria: 'HQs', certeza: true });
+  if (/\bhqs?\b|quadrinhos/i.test(contexto)) Object.assign(cat, { categoria: /^\s*livro\b/i.test(nomeDrive) ? 'Livros' : 'HQs', certeza: true });
+  const nomes = variantes(tituloPista);
   const dica = cat.categoria === 'HQs' ? 'quadrinhos' : cat.categoria === 'Mangá Anime' ? 'mangá' : '';
-  const wiki = tituloPista ? await buscarWiki(tituloPista, dica).catch(() => null) : null;
+  let wiki = null;
+  for (const n of nomes) {
+    try { wiki = await buscarWiki(n, dica); } catch (e) { motivos.push('Wikipédia não respondeu (' + e.message + ')'); break; }
+    if (wiki) break;
+  }
   if (wiki && !cat.certeza) Object.assign(cat, { categoria: wiki.categoria, certeza: true });
-  const idi = idiomaDaPista(pista);
+  const idi = idiomaDaPista([textoColado, nomeDrive].join('\n'));
 
   // Fonte certa pela categoria; em dúvida, tenta as duas famílias.
   let candidatos = [];
@@ -414,7 +437,7 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   let vencedor = escolher(candidatos, tituloPista, anoPista);
   if (!vencedor) {
     const curto = tituloPista.split(/\s[-–:]\s/)[0].trim();
-    if (curto && curto !== tituloPista && curto.length >= 3) {
+    if (cat.categoria === 'Mangá Anime' && curto && curto !== tituloPista && curto.length >= 3) {
       await tentar(() => buscarMangaDex(curto));
       await tentar(() => buscarKitsu(curto, 'manga'));
       await tentar(() => buscarOpenLibrary(curto));
@@ -468,9 +491,9 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   const consultar = async (nome, fn) => { try { return await fn(); }
     catch (e) { motivos.push(nome + ' não respondeu' + (/^\d+$/.test(e.message) ? ' (código ' + e.message + ')' : '')); return null; } };
   const isbn = await consultar('BrasilAPI', () => buscarISBN([textoColado, nomeDrive].join(' ')));
-  const google = tituloPista ? await consultar('Google Books', () => buscarGoogle(tituloPista)) : null;
+  const google = tituloPista ? await consultar('Google Books', async () => { for (const n of nomes.slice(0, 2)) { const x = await buscarGoogle(n); if (x) return x; } return null; }) : null;
   const vine = tituloPista && preencher.categoria !== 'Livros' && cat.categoria === 'HQs'
-    ? await consultar('Comic Vine', () => buscarComicVine(tituloPista, anoPista)) : null;
+    ? await consultar('Comic Vine', () => buscarComicVine(nomes[0] || tituloPista, anoPista)) : null;
   // Ordem da sinopse: mensagem, ISBN, Wikipédia, Google Books, outras, Comic Vine (inglês)
   const sinopse = isbn?.descricao ? isbn : wiki?.descricao ? null : google?.descricao ? google : !preencher.descricao && vine?.descricao ? vine : null;
   if (sinopse && vazio('descricao') && !msg.descricao) {
@@ -491,6 +514,7 @@ async function analisar({ link, textoColado = '', atual = {}, contexto = '' }) {
   const falta = [!(preencher.descricao || atual.descricao) && 'descrição', !(preencher.capa || preencher.capaUrl || atual.temCapa) && 'capa',
     !(preencher.categoria || atual.categoria) && 'categoria'].filter(Boolean);
   if (falta.length) motivos.push('faltou ' + falta.join(', '));
+  if (tituloPista && !atual.titulo) preencher.titulo = tituloPista;
   const morto = !!drive?.erro;
   return {
     preencher, driveId, driveTipo, nomeDrive, textoColado,

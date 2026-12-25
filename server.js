@@ -105,7 +105,7 @@ function montar(b = {}) {
   if (!/^https?:\/\/\S+$/i.test(c.link)) return null;
   c.status = c.status === 'Publicado' ? 'Publicado' : 'Aguardando confirmação';
   c.titulo ||= 'Sem título';
-  if (/^data:image\/jpeg;base64,/.test(b.capa)) Object.assign(c, { capaDados: b.capa.split(',')[1], temCapa: true, versao: Date.now() });
+  if (/^data:image\/(jpeg|png);base64,/.test(b.capa)) Object.assign(c, { capaDados: b.capa.split(',')[1], temCapa: true, versao: Date.now() });
   if (/^https:\/\//.test(b.capaUrl || '')) c.capaUrl = String(b.capaUrl).slice(0, 1000);
   c.textoColado = String(b.textoColado || '').slice(0, 8000);
   c.ano = Number(b.ano) || null; c.autor = String(b.autor || '').slice(0, 200);
@@ -146,7 +146,7 @@ app.delete('/api/admin/conteudos/:id', soAdmin, async (req, res) => {
 app.get('/api/capa/:id', soLiberado, async (req, res) => {
   const c = id(req) && await conteudos.findOne({ _id: id(req) });
   if (!c?.capaDados) return res.sendStatus(404);
-  res.set('Cache-Control', 'private, max-age=31536000').type('jpg').send(Buffer.from(c.capaDados, 'base64'));
+  res.set('Cache-Control', 'private, max-age=31536000').type(c.capaDados.startsWith('iVBOR') ? 'png' : 'jpg').send(Buffer.from(c.capaDados, 'base64'));
 });
 
 // ===== LEITOR: pasta vira capítulos, EPUB passa direto (sem guardar na memória) =====
