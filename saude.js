@@ -289,6 +289,28 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     return { aviso: 'Link confirmado. O robô vai completar o card.' };
   }
   rota('post', '/api/saude/link-bom/:id', async req => linkBom(req.params.id));
+  // Compara o conteúdo dos arquivos (impressão digital do Drive), não o nome
+  async function digitais(c) {
+    const ids = c.capitulos ? c.capitulos.map(k => k.id) : [idDrive(c.link)], saida = [];
+    for (const i of ids.slice(0, 100)) {
+      const r = await drive('/' + i, { fields: 'mimeType,md5Checksum', supportsAllDrives: 'true' });
+      if (!r.ok) throw new Error(`Não abri o arquivo de "${c.titulo}" (código ${r.status}).`);
+      const f = await r.json();
+      if (f.mimeType === 'application/vnd.google-apps.folder') {
+        const l = await drive('', { q: `'${i}' in parents and trashed=false`, pageSize: 200, fields: 'files(md5Checksum)' });
+        if (!l.ok) throw new Error('Não listei a pasta (código ' + l.status + ').');
+        saida.push(...(await l.json()).files.map(x => x.md5Checksum));
+      } else saida.push(f.md5Checksum);
+    }
+    return new Set(saida.filter(Boolean));
+  }
+  rota('post', '/api/saude/comparar', async req => {
+    const conj = []; for (const v of (req.body?.ids || []).slice(0, 6)) conj.push(await digitais(await um(v)));
+    if (conj.length < 2 || conj.some(x => !x.size)) return { aviso: '❔ Não deu para comparar (pasta só com subpastas ou arquivo sem leitura). Confira no Ler.' };
+    const [a, ...resto] = conj, iguais = [...a].filter(x => resto.every(o => o.has(x))).length, maior = Math.max(...conj.map(x => x.size));
+    return { aviso: iguais === maior && conj.every(x => x.size === maior) ? '✅ REPETIDO DE VERDADE: os arquivos são idênticos.'
+      : iguais ? `⚠️ Parte é igual: ${iguais} arquivo(s) em comum, de até ${maior}. Confira antes.` : '❌ Arquivos diferentes: pode ser outra edição ou outra cópia escaneada. Confira no Ler.' };
+  });
   rota('post', '/api/saude/limpar-copias', limparCopias);
   rota('post', '/api/saude/apagar/:id', async req => { if (obj(req.params.id)) await lixo.deleteOne({ _id: obj(req.params.id) }); });
   async function excluir(id) {
