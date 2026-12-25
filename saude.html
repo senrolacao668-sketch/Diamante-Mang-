@@ -5,7 +5,7 @@
 <p id="agora">Carregando...</p><progress id="barra" value="0" max="1"></progress><p id="resumo"></p><div id="abas"></div><div id="lista"></div><div id="aviso"></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
-let d,m,aba='Registro',tempo;
+let d,m,aba='Registro',tempo,aberto=false;
 const diz=t=>{$('aviso').textContent=t;clearTimeout(tempo);tempo=setTimeout(()=>$('aviso').textContent='',9000)};
 async function api(u,b){const r=await fetch(u,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(r.status===401)return location.href='/admin';const j=await r.json();if(!r.ok)throw Error(j.erro);return j}
 const botao=(pai,t,f)=>{const b=el('button',t);b.onclick=f;pai.append(b);return b};
@@ -21,6 +21,8 @@ if(!lista&&aba!=='Registro')return;const L=$('lista');L.replaceChildren();
 if(aba==='Link quebrado'&&tabs[aba].length)botao(L,'✅ Todos esses links estão bons',async()=>{try{await api('/api/supervisora/links-bons',{});diz('Feito.')}catch(e){diz(e.message)}await mostrar(true)});
 if(aba==='Lixeira')botao(L,'🗑️ Esvaziar lixeira inteira',()=>confirm('Apagar TUDO da lixeira de vez? Não dá para restaurar depois.')&&fazer('esvaziar'));
 if(aba==='Lixeira')botao(L,'🧹 Apagar cópias que já estão na biblioteca',()=>confirm('Apagar de vez? Não dá para desfazer.')&&fazer('limpar-copias'));
+if(aba==='Registro'){const f=d.feitos||{cards:0},b=botao(L,`${aberto?'▲':'▼'} Concluídos: ${f.cards} card(s)`,()=>{aberto=!aberto;mostrar(true)});b.style.width='100%';
+L.append(el('p',Object.entries(f).filter(x=>x[0]!=='cards').map(x=>`${x[0]}: ${x[1]}`).join(' • ')));if(!aberto)return}
 if(aba==='Registro'||aba==='Lixeira')return tabs[aba].slice(0,60).forEach(x=>{const p=el('div','','c');p.append(el('span',x.texto));botao(p,aba==='Lixeira'?'Restaurar':'Desfazer',()=>fazer((aba==='Lixeira'?'restaurar/':'desfazer/')+x.id));if(aba==='Lixeira')botao(p,'Apagar',()=>confirm('Apagar de vez? Não dá para desfazer.')&&fazer('apagar/'+x.id));L.append(p)});
 tabs[aba].slice(0,30).forEach(g=>{if(aba==='Possíveis repetidos'){const box=el('div','','g');botao(box,'São diferentes',()=>fazer('diferentes',{ids:g}));const sinal=el('b');botao(box,'🔍 Comparar arquivos',async()=>{sinal.textContent=' Comparando...';try{sinal.textContent=' '+(await api('/api/saude/comparar',{ids:g})).aviso}catch(e){sinal.textContent=' '+e.message}});box.append(el('div'),sinal);const lado=el('div','','lado');box.append(lado);g.forEach(id=>lado.append(card(id,t=>botao(t,'✔ Repetido: fica este',()=>fazer('repetido',{ids:g,fica:id})))));return L.append(box)}
 if(aba==='Soltos para juntar'){const box=el('div','','g');box.append(el('div',g.map(i=>m.get(i).titulo).join(' | ')));botao(box,`🧩 Juntar ${g.length}`,()=>{const t=prompt('Nome da obra:',m.get(g[0]).titulo.replace(/^\s*#?\d+\s*[-–.]\s*|\s*[-#]?\s*\d+$/g,''));if(t)fazer('juntar',{ids:[...g].sort((a,b)=>m.get(a).titulo.localeCompare(m.get(b).titulo,'pt',{numeric:true})),titulo:t})});return L.append(box)}

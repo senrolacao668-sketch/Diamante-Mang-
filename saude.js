@@ -149,7 +149,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
       await cont.updateOne({ _id: c._id }, { $set: novo });
       const campos = Object.keys(novo).filter(k => !['capaDados', 'versao'].includes(k));
       const antes = Object.fromEntries([...campos, ...(novo.capaDados ? ['capaDados'] : [])].map(k => [k, c[k] || (k === 'temCapa' ? false : k === 'ano' ? null : '')]));
-      await anotar(`${atual().titulo}: preenchi ${campos.map(k => k === 'temCapa' ? 'capa' : k).join(', ')}`, { tipo: 'campos', id, antes });
+      await anotar(`${atual().titulo}: preenchi ${campos.map(k => k === 'temCapa' || k === 'capaUrl' ? 'capa' : k).join(', ')}`, { tipo: 'campos', id, antes });
     }
     const resta = falta(atual());
     await marcar(id, { link: 'ok', tentativas: tent, feito: !resta, duvida: resta ? 'faltam dados' : '' });
@@ -210,13 +210,25 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   // ---- Painel ----
   const rota = (metodo, url, fn) => app[metodo](url, soAdmin, async (req, res) => { try { res.json(await fn(req) || { ok: true }); } catch (e) { res.status(400).json({ erro: e.message }); } });
   app.get('/saude', soAdmin, (req, res) => res.sendFile('saude.html', { root: __dirname }));
+  // Quantos cards o robô e a supervisora já completaram, por tipo
+  async function contar() {
+    const ids = { cards: new Set(), capa: new Set(), autor: new Set(), 'descrição': new Set(), ano: new Set(), 'título': new Set() };
+    for (const x of await log.find({}).toArray()) {
+      if (!/preenchi|Supervisora completou/.test(x.texto)) continue;
+      const a = x.desfazer?.antes || {}, id = x.desfazer?.id;
+      ids.cards.add(id);
+      if ('temCapa' in a || 'capaDados' in a || 'capaUrl' in a) ids.capa.add(id);
+      for (const [k, n] of [['autor', 'autor'], ['descricao', 'descrição'], ['ano', 'ano'], ['titulo', 'título']]) if (k in a) ids[n].add(id);
+    }
+    return Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.size]));
+  }
   rota('get', '/api/saude', async () => {
     const l = await todos(), v = new Map((await fila.find({}).toArray()).map(x => [x._id, x])), ids = g => g.map(c => String(c._id));
     const difer = new Set((await cfg.findOne({ _id: 'diferentes' }))?.lista || []), q = f => l.filter(f).map(c => [String(c._id)]);
     return {
       ligado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, total: l.length, varridos: l.filter(c => v.has(String(c._id))).length, teto: Number(GEMINI_TETO_DIA),
       gasto: await Promise.all(chaves.map(async (k, i) => k ? (await uso.findOne({ _id: hoje() + ':' + (i + 1) }))?.n || 0 : null)),
-      cards: l.map(c => ({ id: String(c._id), titulo: c.titulo, link: c.link, info: [c.autor, c.ano, c.categoria, c.status !== 'Publicado' && 'aguardando', v.get(String(c._id))?.duvida, v.get(String(c._id))?.tentativas && `${Math.min(3, v.get(String(c._id)).tentativas)}/3`].filter(Boolean).join(' • '), capa: c.temCapa ? `/api/capa/${c._id}?v=${c.versao}` : c.capaUrl || '' })),
+      cards: l.map(c => ({ id: String(c._id), titulo: c.titulo, link: c.link, info: [c.autor, c.ano, c.categoria, c.status !== 'Publicado' && 'aguardando', c.reservas?.length && `🔗 ${c.reservas.length} reserva(s)`, v.get(String(c._id))?.duvida, v.get(String(c._id))?.tentativas && `${Math.min(3, v.get(String(c._id)).tentativas)}/3`].filter(Boolean).join(' • '), capa: c.temCapa ? `/api/capa/${c._id}?v=${c.versao}` : c.capaUrl || '' })),
       abas: {
         'Para o Mestre olhar': q(c => v.get(String(c._id))?.tentativas >= 3 && !v.get(String(c._id)).feito),
         'Possíveis repetidos': grupos(l.filter(c => c.status === 'Publicado' && !c.capitulos && !ruim(c.titulo)), c => norm(c.titulo)).map(x => ids(x[1])).filter(g => !difer.has([...g].sort().join())),
@@ -224,6 +236,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
         'Sem capa': q(c => !c.temCapa && !c.capaUrl), 'Sem descrição': q(c => !c.descricao), 'Sem título ou ano': q(c => ruim(c.titulo) || !c.ano),
         'Link quebrado': q(c => v.get(String(c._id))?.link === 'quebrado'),
       },
+      feitos: await contar(),
       registro: (await log.find({}).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 60).map(x => ({ id: String(x._id), texto: x.texto })),
       lixeira: (await lixo.find({}, { projection: { titulo: 1 } }).toArray()).map(x => ({ id: String(x._id), texto: x.titulo })),
     };
