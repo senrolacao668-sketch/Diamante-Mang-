@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saúde da biblioteca</title>
+<style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px}button,a.b,input{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:10px 14px;margin:4px;font:inherit;text-decoration:none}input{width:90%}button.on{background:#2f7bff}.c{border:1px solid #2f7bff;border-radius:16px;padding:10px;margin:10px 0;display:flex;gap:10px}.c img{width:60px;height:90px;object-fit:cover}progress{width:100%}iframe{position:fixed;inset:0;width:100%;height:92%;border:0;background:#000}#x{position:fixed;bottom:0;left:0;right:0}</style></head><body>
+<a class="b" href="/admin">⬅ Admin</a><h2>🩺 Saúde da biblioteca</h2><p id="resumo">Carregando...</p><progress id="barra" value="0" max="1"></progress>
+<button id="varrer">▶ Varrer / continuar</button><button id="zero">↺ Varrer do zero</button><button id="auto">🤖 Completar sozinho</button><button id="parar">■ Parar</button>
+<p id="aviso"></p><input id="pasta" placeholder="Juntar os cards de uma pasta: cole o link"><button id="jp">🧩 Juntar pasta</button><div id="abas"></div><div id="lista"></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,x)=>{const e=document.createElement(t);if(x)e.textContent=x;return e};
+let d,aba='Sem capa',parar=false,ocupado=false,mapa;
+async function api(u,b){const r=await fetch(u,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(r.status===401)return location.href='/admin';const j=await r.json();if(!r.ok)throw Error(j.erro);return j}
+const diz=t=>$('aviso').textContent=t;
+async function rodar(f){if(ocupado)return diz('Espere ou toque em Parar.');ocupado=true;parar=false;try{await f()}catch(e){diz(e.message)}ocupado=false;await mostrar()}
+const botao=(pai,t,f)=>{const b=el('button',t);b.onclick=f;pai.append(b)};
+function ler(c){const f=el('iframe'),x=el('button','✖ Fechar');x.id='x';f.onload=()=>f.contentWindow.aoLer(c);f.src='/biblioteca.html';x.onclick=()=>{f.remove();x.remove()};document.body.append(f,x)}
+async function juntar(ids){const t=prompt('Juntar '+ids.length+' cards, nesta ordem:\n'+ids.slice(0,8).map(i=>mapa.get(i).titulo).join('\n')+'\n\nNome da obra:',mapa.get(ids[0]).titulo.replace(/^\s*#?\d+\s*[-–.]\s*|\s*[-#]?\s*\d+$/g,''));if(t)await rodar(()=>api('/api/saude/juntar',{ids,titulo:t}))}
+async function mostrar(){d=await api('/api/saude');mapa=new Map(d.cards.map(c=>[c.id,c]));
+$('resumo').textContent=`${d.total} conteúdos • ${d.varridos} varridos • `+d.gasto.map((g,i)=>`Gemini ${i+1}: ${g===null?'sem chave':g+'/'+d.teto}`).join(' • ');
+$('barra').max=d.total||1;$('barra').value=d.varridos;$('abas').replaceChildren();
+for(const [n,l] of [...Object.entries(d.problemas),['Lixeira (3 dias)',d.lixeira]]){botao($('abas'),`${n} (${l.length})`,()=>{aba=n;mostrar()});if(n===aba)$('abas').lastChild.className='on'}
+$('lista').replaceChildren();
+if(aba.startsWith('Lixeira'))return d.lixeira.forEach(x=>{const p=el('div');p.className='c';p.append(el('b',x.titulo));botao(p,'Restaurar',()=>rodar(()=>api('/api/saude/restaurar/'+x.id,{})));$('lista').append(p)});
+d.problemas[aba].slice(0,40).forEach(g=>{if(aba==='Soltos para juntar'){const p=el('div');botao(p,`🧩 Juntar ${g.length}: ${mapa.get(g[0]).titulo}`,()=>juntar([...g].sort((a,b)=>mapa.get(a).titulo.localeCompare(mapa.get(b).titulo,'pt',{numeric:true}))));return $('lista').append(p)}
+g.forEach(id=>{const c=mapa.get(id),p=el('div'),m=el('div'),i=el('img');p.className='c';i.loading='lazy';i.src=c.capa||'/img/diamante.jpg';m.append(el('b',c.titulo),el('div',[c.ano,c.categoria].filter(Boolean).join(' • ')));
+const acao=(t,u)=>botao(m,t,()=>rodar(async()=>{diz('Trabalhando...');diz((await api(`/api/saude/${u}/${id}`,{})).aviso||'Feito.')}));
+if(aba==='Sem capa'){acao('🔎 Procurar capa','capa');acao('📕 Ler EPUB','epub')}
+if(aba.startsWith('Sem ')&&aba!=='Sem capa'){acao('✨ Completar','completar');acao('📕 Ler EPUB','epub')}
+if(aba==='Link quebrado')acao('Testar de novo','testar');
+botao(m,'▶ Ler',()=>ler(c));botao(m,'Excluir',()=>confirm('Excluir? Fica 3 dias na lixeira.')&&rodar(()=>api('/api/saude/excluir/'+id,{})));p.append(i,m);$('lista').append(p)})})}
+async function varrer(zero){await rodar(async()=>{let r;do{r=await api('/api/saude/varrer',{recomecar:zero});zero=false;diz('Varrendo... faltam '+r.restam);$('barra').value=d.total-r.restam}while(r.restam&&!parar);diz(parar?'Parado. Dá para continuar depois.':'Varredura completa.')})}
+$('varrer').onclick=()=>varrer(false);$('zero').onclick=()=>varrer(true);$('parar').onclick=()=>parar=true;
+$('auto').onclick=()=>rodar(async()=>{const ids=d.problemas['Sem descrição'].map(g=>g[0]);let n=0;for(const id of ids){if(parar)break;diz(`🤖 ${++n}/${ids.length}: ${mapa.get(id).titulo}`);try{await api('/api/saude/completar/'+id,{})}catch(e){if(/Gemini/.test(e.message))throw e}}diz('Completar terminou. Confira os cards.')});
+$('jp').onclick=async()=>{try{const r=await api('/api/saude/pasta',{link:$('pasta').value});if(r.ids.length<2)return diz('Achei menos de 2 cards soltos dessa pasta.');await juntar(r.ids)}catch(e){diz(e.message)}};
+mostrar().catch(e=>diz(e.message));
+</script></body></html>

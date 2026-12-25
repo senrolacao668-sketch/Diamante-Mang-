@@ -221,3 +221,9 @@ const voltar = document.createElement('a');
 voltar.href = '/biblioteca.html'; voltar.textContent = '📚 Biblioteca';
 voltar.style.cssText = 'position:fixed;top:10px;right:10px;z-index:99;background:linear-gradient(135deg,#7b2ff7,#00c2ff);color:#fff;font-weight:700;padding:10px 14px;border-radius:999px;text-decoration:none;box-shadow:0 4px 16px rgba(0,0,0,.45);font-size:14px';
 document.body.appendChild(voltar);
+
+// Entrada do robô 2
+const saudeLink = el('a', '', '🩺 Saúde da biblioteca');
+saudeLink.href = '/saude';
+saudeLink.style.cssText = 'display:block;text-align:center;margin:12px;padding:14px;border:2px solid #2f7bff;border-radius:999px;background:#0d1650;color:#fff;font-weight:700;text-decoration:none';
+$('link').parentElement.before(saudeLink);
