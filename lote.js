@@ -101,13 +101,13 @@ module.exports = (app, db, { soAdmin, robo, montar }) => {
 
   // Enviar ou excluir vários de uma vez. ids null = todos os que estão aguardando
   const chaves = async ids => {
-    const todos = await cont.find({ status: { $ne: 'Publicado' } }).toArray();
+    const todos = await cont.find({ status: { $ne: 'Publicado' } }, { projection: { titulo: 1, link: 1, categoria: 1 } }).toArray();
     return ids ? todos.filter(c => ids.includes(String(c._id))) : todos;
   };
   async function enviar(ids) {
     // Repetido que você tirou da vitrine (link guardado como reserva) não volta sozinho
-    const reservas = new Set((await cont.find({}).toArray()).flatMap(c => c.reservas || []));
-    const ocultos = new Set((await db.collection('saude_log').find({}).toArray()).filter(x => x.desfazer?.tipo === 'repetido').flatMap(x => (x.desfazer.ocultos || []).map(o => o.id)));
+    const reservas = new Set((await cont.find({}, { projection: { reservas: 1 } }).toArray()).flatMap(c => c.reservas || []));
+    const ocultos = new Set((await db.collection('saude_log').find({}, { projection: { 'desfazer.tipo': 1, 'desfazer.ocultos': 1 } }).toArray()).filter(x => x.desfazer?.tipo === 'repetido').flatMap(x => (x.desfazer.ocultos || []).map(o => o.id)));
     const lista = await chaves(ids), falhas = [];
     let enviados = 0, semCategoria = 0, repetidos = 0;
     for (const c of lista) {
@@ -125,7 +125,7 @@ module.exports = (app, db, { soAdmin, robo, montar }) => {
       // Vai para a lixeira (3 dias para restaurar), nunca apaga direto
       const lixo = db.collection('lixeira');
       await lixo.deleteOne({ _id: c._id });
-      await lixo.insertOne({ _id: c._id, doc: c, titulo: c.titulo, manual: true, apagadoEm: new Date() });
+      await lixo.insertOne({ _id: c._id, doc: await cont.findOne({ _id: c._id }), titulo: c.titulo, manual: true, apagadoEm: new Date() });
       await cont.deleteOne({ _id: c._id }); n++;
     } catch { erros++; }
     return { aviso: `${n} foram para a lixeira (dá para restaurar por 3 dias). ${erros} com erro.` };

@@ -518,7 +518,11 @@ fetch(API).then(r => {
   if (r.status === 401) location.href = '/';
   return r.ok ? r.json() : Promise.reject();
 }).then(d => { conteudos = d; mostrar(); })
-  .catch(() => avisar('Não foi possível carregar os conteúdos.'));
+  .catch(() => {
+  const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque para tentar de novo.');
+  b.onclick = () => location.reload();
+  $('lista').replaceChildren(b);
+});
 
 // Administrador logado: atalho para o painel, sem digitar /admin
 fetch('/api/eu').then(r => r.json()).then(d => {

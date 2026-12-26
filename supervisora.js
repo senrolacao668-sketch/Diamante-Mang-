@@ -20,7 +20,7 @@ module.exports = (app, db, { rota, todos, um, juntar, desfazer, anotar, situacao
   const vazio = c => !c.titulo || !c.descricao || !c.ano || !c.categoria || (!c.temCapa && !c.capaUrl);
   async function lixeiraComparada() {
     const em = new Set((await todos()).flatMap(arquivos));
-    return (await db.collection('lixeira').find({}).toArray()).map(x => ({ id: String(x._id), titulo: x.titulo, copia: arquivos(x.doc).every(i => i && em.has(i)) }));
+    return (await db.collection('lixeira').find({}, { projection: { 'doc.capaDados': 0 } }).toArray()).map(x => ({ id: String(x._id), titulo: x.titulo, copia: arquivos(x.doc).every(i => i && em.has(i)) }));
   }
   // Tudo o que aparece na tela, também nos dados dela
   async function tela(l, v) {
@@ -43,7 +43,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const l = await todos(), v = new Map((await fila.find({}).toArray()).map(x => [x._id, x])), m = new Map(l.map(c => [String(c._id), c]));
     const curto = c => c && { id: String(c._id), titulo: c.titulo, autor: c.autor, ano: c.ano, categoria: c.categoria, status: c.status, link: c.link, descricao: String(c.descricao || '').slice(0, 120), duvida: v.get(String(c._id))?.duvida };
     const palavras = norm(pergunta).split(/\W+/).filter(p => p.length > 3);
-    const registro = (await log.find({}).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 20);
+    const registro = (await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 20);
     return {
       ...(await situacao()),
       usuarios: await (async () => {
@@ -227,7 +227,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const v = new Set((await fila.find({}).toArray()).map(x => x._id)), existe = new Set((await todos()).map(c => String(c._id)));
     if (t.ids.some(i => existe.has(i) && !v.has(i))) return;
     const n = { capas: 0, 'descrições': 0, anos: 0, 'títulos': 0, autores: 0 };
-    for (const x of (await log.find({}).toArray()).filter(x => x.quando >= t.quando && t.ids.includes(x.desfazer?.id))) {
+    for (const x of (await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()).filter(x => x.quando >= t.quando && t.ids.includes(x.desfazer?.id))) {
       const a = x.desfazer.antes || {};
       if ('temCapa' in a || 'capaDados' in a || /^capa/i.test(x.texto) === false && 'capaUrl' in a) n.capas++;
       if ('descricao' in a) n['descrições']++; if ('ano' in a) n.anos++; if ('titulo' in a) n['títulos']++; if ('autor' in a) n.autores++;
@@ -295,7 +295,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     }
     if (!vias.some(v => v.chave) || !(await cfg.findOne({ _id: 'robo' }))?.ligado || (await ordens.find({}).toArray()).length >= 5) return;
     const ultimo = (await cfg.findOne({ _id: 'ronda' })) || { quando: 0, visto: 0 };
-    const novos = (await log.find({}).toArray()).filter(x => x.quando > ultimo.visto).sort((a, b) => a.quando - b.quando).slice(0, 10);
+    const novos = (await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()).filter(x => x.quando > ultimo.visto).sort((a, b) => a.quando - b.quando).slice(0, 10);
     if (Date.now() - ultimo.quando < 144e5 || !novos.length) return;
     const capas = [], itens = [];
     for (const x of novos) {

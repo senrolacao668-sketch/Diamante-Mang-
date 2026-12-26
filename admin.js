@@ -173,7 +173,7 @@ function barraMassa() {
 const avisoMassa = el('p'); avisoMassa.id = 'massa-aviso'; massa.before(avisoMassa);
 async function mostrar() {
   const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
-  if (!conteudos || !pedidos) return;
+  if (!conteudos || !pedidos) return avisar('Não consegui carregar a lista. Seus conteúdos continuam salvos: atualize em um minuto.');
   $('pedidos').replaceChildren();
   const abaUsuarios = el('a', '', '👥 Ver usuários e sugestões'); abaUsuarios.href = '/usuarios';
   abaUsuarios.style.cssText = 'display:block;text-align:center;padding:14px;border:2px solid #2f7bff;border-radius:999px;color:#fff;text-decoration:none';

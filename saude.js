@@ -20,10 +20,11 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   let agora = 'Parado', erroGemini = '';
 
   // ---- Gemini em rodízio (até 3 chaves) ----
-  let vez = 0; const ultima = [0, 0, 0];
+  let vez = 0, ocupadas = 0; const ultima = [0, 0, 0];
   const hoje = () => new Date(Date.now() - 288e5).toISOString().slice(0, 10);
   async function gemini(texto, anexo) {
-    for (let t = 0; t < 3; t++) {
+    let ocupada = 0;
+    for (let t = 0; t < 3 && ocupada < 2; t++) {
       const n = vez++ % 3, _id = hoje() + ':' + (n + 1);
       if (!chaves[n] || ((await uso.findOne({ _id }))?.n || 0) >= Number(GEMINI_TETO_DIA)) continue;
       await new Promise(ok => setTimeout(ok, Math.max(0, ultima[n] + 7000 - Date.now()))); ultima[n] = Date.now();
@@ -34,10 +35,14 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
           body: JSON.stringify({ contents: [{ parts: [{ text: texto }, ...(anexo ? [{ inline_data: anexo }] : [])] }], generationConfig: { responseMimeType: 'application/json' } }) });
         const j = await r.json();
         if (!r.ok) throw new Error(`código ${r.status}: ${String(j.error?.message).replaceAll(chaves[n], '***').slice(0, 160)}`);
-        const d = JSON.parse(j.candidates[0].content.parts[0].text); erroGemini = ''; return d;
-      } catch (e) { erroGemini = `Gemini ${n + 1}: ${e.message}`; console.error(erroGemini); }
+        const d = JSON.parse(j.candidates[0].content.parts[0].text); erroGemini = ''; ocupadas = 0; return d;
+      } catch (e) {
+        erroGemini = `Gemini ${n + 1}: ${e.message}`; console.error(erroGemini);
+        if (/código (429|500|503)/.test(e.message)) { ocupada++; await uso.updateOne({ _id }, { $inc: { n: -1 } }); }
+      }
     }
-    throw Object.assign(new Error(erroGemini || 'Gemini sem chave ou sem cota hoje.'), { cota: true });
+    throw Object.assign(new Error(ocupada ? 'Gemini ocupada no Google (não é sua cota). Tento mais tarde.' : erroGemini || 'Gemini sem chave ou sem cota hoje.'),
+      { cota: true, minutos: ocupada ? Math.min(60, 15 * 2 ** ocupadas++) : 15 });
   }
 
   // ---- EPUB ----
@@ -197,7 +202,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     if (!c) { agora = 'Tudo revisado. Vigiando conteúdos novos.'; return 60000; }
     try { await revisar(await um(String(c._id))); }
     catch (e) {
-      if (e.cota) { agora = 'Pausa de 15 min: ' + e.message; return 9e5; }
+      if (e.cota) { const min = e.minutos || 15; agora = `Pausa de ${min} min: ${e.message}`; return min * 6e4; }
       // Erro num card não trava os outros
       const erros = (vistos.get(String(c._id))?.erros || 0) + 1;
       await marcar(String(c._id), { erros, adiar: Date.now() + 18e5, duvida: e.message.slice(0, 160), ...(erros >= 3 && { tentativas: 3 }) });
@@ -213,7 +218,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   // Quantos cards o robô e a supervisora já completaram, por tipo
   async function contar() {
     const ids = { cards: new Set(), capa: new Set(), autor: new Set(), 'descrição': new Set(), ano: new Set(), 'título': new Set() };
-    for (const x of await log.find({}).toArray()) {
+    for (const x of await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()) {
       if (!/preenchi|Supervisora completou/.test(x.texto)) continue;
       const a = x.desfazer?.antes || {}, id = x.desfazer?.id;
       ids.cards.add(id);
@@ -237,7 +242,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
         'Link quebrado': q(c => v.get(String(c._id))?.link === 'quebrado'),
       },
       feitos: await contar(),
-      registro: (await log.find({}).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 60).map(x => ({ id: String(x._id), texto: x.texto })),
+      registro: (await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 60).map(x => ({ id: String(x._id), texto: x.texto })),
       lixeira: (await lixo.find({}, { projection: { titulo: 1 } }).toArray()).map(x => ({ id: String(x._id), texto: x.titulo })),
     };
   });
@@ -283,7 +288,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   async function limparCopias() {
     const em = new Set((await todos()).flatMap(c => c.capitulos ? c.capitulos.map(x => x.id) : [idDrive(c.link)]));
     let n = 0;
-    for (const x of await lixo.find({}).toArray()) {
+    for (const x of await lixo.find({}, { projection: { 'doc.capaDados': 0 } }).toArray()) {
       const ids = x.doc?.capitulos?.map(k => k.id) || [idDrive(x.doc?.link)];
       if (ids.every(i => i && em.has(i))) { await lixo.deleteOne({ _id: x._id }); n++; }
     }
@@ -337,6 +342,6 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     if (!await cont.findOne({ _id: x._id })) await cont.insertOne(x.doc);
     await lixo.deleteOne({ _id: x._id });
   });
-  require('./supervisora')(app, db, { lote: arguments[2].lote, rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
+  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
   lixo.deleteMany({ manual: true, apagadoEm: { $lt: new Date(Date.now() - 2592e5) } })?.catch?.(() => {});
 };
