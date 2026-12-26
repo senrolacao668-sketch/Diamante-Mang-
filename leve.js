@@ -55,10 +55,26 @@ module.exports = (app, db, { soAdmin, soLiberado, saida }) => {
     await cont.updateOne({ _id: new ObjectId(req.params.id) }, { $set: { status: 'Publicado', liberado: true, peneira: false } });
     return { aviso: 'Liberado para a biblioteca.' };
   });
+  // Uma só fonte para o admin: os números e os 50 cards saem da mesma consulta
+  const inteiros = async filtro => (await cont.find(filtro, { projection: { capaDados: 0, robo: 0 } }).sort({ _id: -1 }).toArray()).map(saida);
+  rota('get', '/api/admin/quadro', soAdmin, async req => {
+    const barrado = await barrados(), pend = await pendentes();
+    await mudar(pend.filter(c => !c.peneira && faltas(c).length), { peneira: true }); // novo sem capa vai direto para a peneira
+    const prontos = pend.filter(c => !c.peneira && !faltas(c).length && !barrado(c)).reverse();
+    const pag = Math.max(0, Number(req.query.pag) || 0);
+    return { prontos: prontos.length, publicado: await cont.countDocuments({ status: 'Publicado' }), itens: await inteiros({ _id: { $in: prontos.slice(pag * 50, pag * 50 + 50).map(c => c._id) } }) };
+  });
+  rota('get', '/api/admin/publicados', soAdmin, async req => {
+    const filtro = { status: 'Publicado' }, q = String(req.query.q || '').slice(0, 80);
+    if (q) filtro.titulo = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    const itens = await cont.find(filtro, { projection: { capaDados: 0, robo: 0 } }).sort({ _id: -1 }).skip(Math.max(0, Number(req.query.pag) || 0) * 50).limit(50).toArray();
+    return { total: await cont.countDocuments(filtro), itens: itens.map(saida) };
+  });
   // Quem ficou completo na peneira passa sozinho para a biblioteca
   setInterval(async () => {
     try {
       const barrado = await barrados();
+      await mudar((await pendentes()).filter(c => !c.peneira && faltas(c).length), { peneira: true });
       await mudar((await pendentes()).filter(c => c.peneira && !barrado(c) && !faltas(c).length), { status: 'Publicado', peneira: false });
     } catch (e) { console.error('Peneira:', e.message); }
   }, 60000).unref?.();

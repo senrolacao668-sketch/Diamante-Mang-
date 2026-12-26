@@ -73,7 +73,7 @@ function cartao(c) {
     caixa.style.cssText = 'display:block;padding:10px 0';
     d.querySelector('.botoes').replaceWith(caixa);
     if (marcados.has(c.id)) d.style.outline = '3px solid #2ecc71';
-    d.onclick = () => { marcados.has(c.id) ? marcados.delete(c.id) : marcados.add(c.id); mostrar(); };
+    d.onclick = () => { marcados.has(c.id) ? marcados.delete(c.id) : marcados.add(c.id); desenhar(); };
   }
   return d;
 }
@@ -165,36 +165,66 @@ function barraMassa() {
   };
   if (!marcados) {
     if (!aguardando.length) return;
-    botao('☑️ Selecionar vários', '', () => { marcados = new Set(); mostrar(); });
-    botao(`✈️ Enviar 50 (aguardando ${aguardando.length})`, 'sim', async e => {
+    botao('☑️ Selecionar vários', '', () => { marcados = new Set(); desenhar(); });
+    botao(`✈️ Enviar 50 (novos: ${nProntos})`, 'sim', async e => {
       const b = e.currentTarget; b.disabled = true; b.textContent = 'Enviando 50...';
       const r = await api('/api/admin/enviar50', 'POST', {});
       if (r) { $('massa-aviso').textContent = r.aviso; avisar(r.aviso); }
-      await mostrar(); b.disabled = false; contagem();
+      await mostrar(); b.disabled = false;
     });
   } else {
     const n = marcados.size;
     botao(`✈️ Enviar selecionados (${n})`, 'sim', () => agir('enviar', [...marcados], `Enviar ${n} cards para a biblioteca?`));
     botao(`🗑️ Excluir selecionados (${n})`, 'nao', () => agir('excluir', [...marcados], `Mandar ${n} cards para a lixeira?`));
-    botao('Marcar todos', '', () => { marcados = new Set(aguardando); mostrar(); });
-    botao('Cancelar seleção', '', () => { marcados = null; mostrar(); });
+    botao('Marcar todos', '', () => { marcados = new Set(aguardando); desenhar(); });
+    botao('Cancelar seleção', '', () => { marcados = null; desenhar(); });
   }
 }
 const avisoMassa = el('p'); avisoMassa.id = 'massa-aviso'; massa.before(avisoMassa);
 const abaUsuarios = el('a', '', '👥 Ver usuários e sugestões'); abaUsuarios.href = '/usuarios';
 abaUsuarios.style.cssText = 'display:block;text-align:center;padding:14px;border:2px solid #2f7bff;border-radius:999px;color:#fff;text-decoration:none';
 $('pedidos').append(abaUsuarios);
-async function mostrar() {
-  const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
-  if (!conteudos || !pedidos) return avisar('Não consegui carregar a lista. Seus conteúdos continuam salvos: atualize em um minuto.');
-  $('pedidos').replaceChildren(abaUsuarios);
-  const novos = conteudos.filter(c => c.status !== 'Publicado'), prontos = conteudos.filter(c => c.status === 'Publicado');
-  $('total').textContent = prontos.length; localStorage.setItem('dm-total', prontos.length);
+// Listagem única: 50 por vez, sem repetir, e só a atualização mais nova desenha
+let novos = [], prontos = [], nProntos = 0, nPublicados = 0, pagNovos = 0, pagLista = 0, vez = 0, vezLista = 0;
+const semRepetir = lista => [...new Map(lista.map(c => [c.id, c])).values()];
+const mais = (texto, acao) => { const b = el('button', '', texto); b.type = 'button'; b.onclick = () => { b.disabled = true; acao(); }; return b; };
+const busca = el('input'); busca.type = 'search'; busca.placeholder = 'Buscar título publicado...';
+$('lista').before(busca);
+function desenhar() {
   aguardando = novos.map(c => c.id);
   barraMassa();
-  $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nada aguardando.')]));
-  $('lista').replaceChildren(...prontos.map(cartao));
+  $('total').textContent = nPublicados;
+  $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nenhum link novo aguardando.')]),
+    ...(novos.length < nProntos ? [mais(`Mostrar mais (${novos.length} de ${nProntos})`, async () => {
+      const d = await api(`/api/admin/quadro?pag=${++pagNovos}`); if (d) { novos = semRepetir([...novos, ...d.itens]); desenhar(); } })] : []));
+  desenharLista();
 }
+function desenharLista(total) {
+  $('lista').replaceChildren(...prontos.map(cartao), ...(prontos.length < (total ?? desenharLista.total) ? [mais(`Mostrar mais (${prontos.length} de ${total ?? desenharLista.total})`, () => publicados(true))] : []));
+  if (total != null) desenharLista.total = total;
+}
+async function publicados(continuar) {
+  const minha = ++vezLista; pagLista = continuar ? pagLista + 1 : 0;
+  const d = await api(`/api/admin/publicados?pag=${pagLista}&q=${encodeURIComponent(busca.value.trim())}`);
+  if (!d || minha !== vezLista) return;
+  prontos = semRepetir(continuar ? [...prontos, ...d.itens] : d.itens);
+  desenharLista.total = d.total; desenharLista(d.total);
+}
+async function mostrar() {
+  const minha = ++vez; pagNovos = 0;
+  const d = await api('/api/admin/quadro');
+  if (minha !== vez) return;
+  if (!d) return avisar('Não consegui carregar a lista. Seus conteúdos continuam salvos: atualize em um minuto.');
+  novos = semRepetir(d.itens); nProntos = d.prontos; nPublicados = d.publicado;
+  try { localStorage.setItem('dm-total', nPublicados); } catch {}
+  desenhar();
+  if ($('lista').closest('details')?.open ?? true) publicados();
+}
+$('lista').closest('details')?.addEventListener('toggle', e => { if (e.target.open) publicados(); });
+let tempoBusca; busca.oninput = () => { clearTimeout(tempoBusca); tempoBusca = setTimeout(() => publicados(), 400); };
+// Usuários e número aparecem na hora, sem esperar a lista
+$('pedidos').replaceChildren(abaUsuarios);
+try { $('total').textContent = localStorage.getItem('dm-total') || '…'; } catch {}
 $('publicar').onclick = () => guardar(editando && statusEditando === 'Publicado' ? 'Publicado' : 'Aguardando confirmação');
 $('publicar').lastElementChild && ($('publicar').lastElementChild.textContent = 'Vai para Aguardando confirmação');
 $('atualizar').onclick = mostrar;
@@ -264,12 +294,3 @@ saudeLink.href = '/saude';
 saudeLink.style.cssText = 'display:block;text-align:center;margin:12px;padding:14px;border:2px solid #2f7bff;border-radius:999px;background:#0d1650;color:#fff;font-weight:700;text-decoration:none';
 $('link').parentElement.before(saudeLink);
 
-// Prova de que nada sumiu: quantos há em cada situação
-const quadro = el('p', '', 'Contando...');
-massa.before(quadro);
-function contagem() { fetch('/api/contagem').then(r => r.json()).then(d => quadro.textContent = `📊 ${d.status.join(' • ')} • lixeira: ${d.lixeira}`).catch(() => quadro.textContent = '📊 Não consegui contar agora.'); }
-contagem();
-
-// Mostra na hora o último número visto, enquanto a lista carrega
-try { if (localStorage.getItem('dm-total')) $('total').textContent = localStorage.getItem('dm-total'); quadro.textContent = localStorage.getItem('dm-quadro') || 'Contando...'; } catch {}
-new MutationObserver(() => { if (!quadro.textContent.includes('Contando')) localStorage.setItem('dm-quadro', quadro.textContent); }).observe(quadro, { childList: true });
