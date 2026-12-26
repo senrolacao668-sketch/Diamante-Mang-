@@ -108,16 +108,21 @@ $('lote').before(trava);
 // O lote roda no servidor: aqui só começa e mostra o andamento
 async function importar(link, texto) {
   const r = await api('/api/admin/lote/iniciar', 'POST', { link, texto, trava: trava.value });
-  if (r) { avisar('🤖 Lote no servidor. Pode apagar a tela ou sair.'); painelLote(); }
+  if (r) { viuLote = true; $('lote').value = ''; $('link').value = ''; avisar('🤖 Lote no servidor. Pode apagar a tela ou sair.'); painelLote(); }
 }
 const painel = el('div'); $('andamento').after(painel);
-let relogio, antes = '';
+let relogio, antes = '', viuLote = false, sumir;
 async function painelLote() {
   clearTimeout(relogio);
   const s = await api('/api/admin/lote');
   // Uma falha de conexão não pode congelar o painel: tenta de novo
   if (!s) { relogio = setTimeout(painelLote, 15000); return; }
-  const ativo = s.estado !== 'parado';
+  const ativo = s.estado !== 'parado' || s.abrindo;
+  const fechar = () => { viuLote = false; $('andamento').textContent = ''; painel.replaceChildren(); };
+  // Lote antigo não volta; o que acabou agora fica 90 segundos e fecha
+  if (ativo) { viuLote = true; clearTimeout(sumir); sumir = null; }
+  else if (!viuLote) return fechar();
+  else sumir ||= setTimeout(() => { sumir = null; fechar(); }, 90000);
   $('andamento').textContent = s.abrindo ? '🤖 Abrindo o link...' : s.total || s.erro ?
     `Lote ${s.estado}: ${s.total} no total • ${s.entraram} entraram • ${s.completados} completados • ${s.repetidos} repetidos • ${s.faltam} faltam • ${s.erros} com erro` : '';
   painel.replaceChildren();
@@ -184,7 +189,7 @@ async function mostrar() {
   abaUsuarios.style.cssText = 'display:block;text-align:center;padding:14px;border:2px solid #2f7bff;border-radius:999px;color:#fff;text-decoration:none';
   $('pedidos').append(abaUsuarios);
   const novos = conteudos.filter(c => c.status !== 'Publicado'), prontos = conteudos.filter(c => c.status === 'Publicado');
-  $('total').textContent = prontos.length;
+  $('total').textContent = prontos.length; localStorage.setItem('dm-total', prontos.length);
   aguardando = novos.map(c => c.id);
   barraMassa();
   $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nada aguardando.')]));
@@ -265,17 +270,6 @@ massa.before(quadro);
 function contagem() { fetch('/api/contagem').then(r => r.json()).then(d => quadro.textContent = `📊 ${d.status.join(' • ')} • lixeira: ${d.lixeira}`).catch(() => quadro.textContent = '📊 Não consegui contar agora.'); }
 contagem();
 
-// Peneira: tira os sujos da vitrine e mostra quantos estão lá
-const limpar = el('button', '', '🧹 Tirar sem capa e nome estranho da vitrine');
-limpar.type = 'button'; limpar.style.cssText = 'display:block;width:100%;margin:0 0 10px';
-const peneira = el('p', '', '');
-function verPeneira() { fetch('/api/peneira').then(r => r.json()).then(d => peneira.textContent = d.total ? `🌾 Na peneira: ${d.total} (${d.resumo})` : '').catch(() => {}); }
-limpar.onclick = async () => {
-  if (!confirm('Guardar na peneira os cards sem capa, com nome estranho ou sem categoria? Nada é apagado.')) return;
-  limpar.disabled = true; avisar('Separando...');
-  const r = await api('/api/admin/limpar-vitrine', 'POST', {});
-  if (r) avisar(r.aviso);
-  limpar.disabled = false; await mostrar(); contagem(); verPeneira();
-};
-massa.before(limpar, peneira);
-verPeneira();
+// Mostra na hora o último número visto, enquanto a lista carrega
+try { if (localStorage.getItem('dm-total')) $('total').textContent = localStorage.getItem('dm-total'); quadro.textContent = localStorage.getItem('dm-quadro') || 'Contando...'; } catch {}
+new MutationObserver(() => { if (!quadro.textContent.includes('Contando')) localStorage.setItem('dm-quadro', quadro.textContent); }).observe(quadro, { childList: true });

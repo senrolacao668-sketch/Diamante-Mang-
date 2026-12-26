@@ -15,6 +15,7 @@ module.exports = (app, db, { soAdmin, soLiberado, saida }) => {
     status: (await cont.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]).toArray()).map(x => `${x._id || 'sem status'}: ${x.n}`),
     lixeira: await db.collection('lixeira').countDocuments({}),
   }));
+  require('./painel')(app, db, { soAdmin, rota }); // Saúde em partes e backup
   // ---- Peneira: capa + nome limpo + categoria. Descrição e ano não seguram o card ----
   const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const nomeRuim = t => !norm(t) || /^(sem titulo|((epub\d*|pdf|mobi|cbz|e|ebook|\d+) ?)+)$/.test(norm(t)) || /https?:|www\.|\S@\S|\.(pdf|epub|mobi|cbz|cbr|docx?)\b|_{2,}/i.test(t);
