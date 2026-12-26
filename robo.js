@@ -20,7 +20,7 @@ function extrairLinks(texto) {
 function driveDoLink(link) {
   const arq = String(link).match(/drive\.google\.com\/file\/d\/([\w-]+)/);
   if (arq) return { driveId: arq[1], driveTipo: 'arquivo' };
-  const pasta = String(link).match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/);
+  const pasta = String(link).match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?(?:mobile\/)?folders\/([\w-]+)/);
   if (pasta) return { driveId: pasta[1], driveTipo: 'pasta' };
   const q = String(link).match(/[?&]id=([\w-]+)/);
   if (/drive\.google\.com/.test(link) && q) return { driveId: q[1], driveTipo: 'arquivo' };

@@ -1,6 +1,6 @@
 // Supervisora: lê a obra inteira, conversa e PEDE permissão antes de mandar os robôs
 const { ObjectId } = require('mongodb');
-module.exports = (app, db, { rota, todos, um, juntar, desfazer, anotar, situacao, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive }) => {
+module.exports = (app, db, { rota, todos, um, juntar, desfazer, anotar, situacao, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive, lote }) => {
   const cont = db.collection('conteudos'), fila = db.collection('saude'), log = db.collection('saude_log'), cfg = db.collection('saude_cfg'), chat = db.collection('sup_chat'), ordens = db.collection('sup_ordens'), uso = db.collection('gemini_uso');
   const { OPENROUTER_API_KEY: CHAVE, OPENROUTER_MODELO = 'openrouter/free', SUPERVISORA_TETO_DIA = 45 } = process.env;
   const { CASA_URL, SUPERVISORA_CASA_KEY: CASA_KEY, SUPERVISORA_CASA_MODELO: CASA_MODELO, SUPERVISORA_CASA_TETO_DIA = 50 } = process.env;
@@ -44,7 +44,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const palavras = norm(pergunta).split(/\W+/).filter(p => p.length > 3);
     const registro = (await log.find({}).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 20);
     return {
-      ...(await situacao()), tela: await tela(l, v), total: l.length, revisados: l.filter(c => v.has(String(c._id))).length,
+      ...(await situacao()), tela: await tela(l, v), lote: await lote?.situacao(), total: l.length, revisados: l.filter(c => v.has(String(c._id))).length,
       faltas: { semCapa: l.filter(c => !c.temCapa && !c.capaUrl).length, semDescricao: l.filter(c => !c.descricao).length, semAno: l.filter(c => !c.ano).length },
       registro: registro.map(x => ({ registro: String(x._id), texto: x.texto, card: curto(m.get(x.desfazer?.id || x.desfazer?.novo)) })),
       paraOMestre: l.filter(c => v.get(String(c._id))?.tentativas >= 3 && !v.get(String(c._id)).feito).slice(0, 15).map(curto),
@@ -152,6 +152,12 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const quebrados = l.filter(c => v.get(String(c._id))?.link === 'quebrado');
     let alvos = l.filter(c => norm(c.titulo).length > 3 && (' ' + t.replace(/[^a-z0-9]+/g, ' ') + ' ').includes(' ' + norm(c.titulo).replace(/[^a-z0-9]+/g, ' ').trim() + ' '));
     const dizer = m => falar('supervisora', m).then(() => true);
+    if (/\blote\b/.test(t) && lote) {
+      const acao = /\b(paus|para)/.test(t) ? 'pausar' : /\b(cancel)/.test(t) ? 'cancelar' : /\b(continu|retom|volta)/.test(t) ? 'continuar' : '';
+      if (acao && !t.endsWith('?') && !/\bnao\b/.test(t)) await lote.controlar(acao);
+      const s = await lote.situacao();
+      return dizer(`📦 Lote ${s.estado}: ${s.total} no total, ${s.entraram} entraram, ${s.completados} completados, ${s.repetidos} repetidos, ${s.faltam} faltam, ${s.erros} com erro.${s.erro ? ' ' + s.erro : ''}`);
+    }
     const bom = /nao (esta |ta )?quebrado|\b(bom|funcionando|funciona|abrindo|abre)\b/.test(t) && !/nao (esta |ta )?(bom|funcionando|funciona|abrindo|abre)/.test(t);
     if (/link|quebrado/.test(t) && bom && !t.endsWith('?')) {
       if (!alvos.length) { await todosLinksBons(); return true; }

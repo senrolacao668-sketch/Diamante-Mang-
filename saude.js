@@ -337,6 +337,6 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     if (!await cont.findOne({ _id: x._id })) await cont.insertOne(x.doc);
     await lixo.deleteOne({ _id: x._id });
   });
-  require('./supervisora')(app, db, { rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
+  require('./supervisora')(app, db, { lote: arguments[2].lote, rota, todos, um, juntar, desfazer, anotar, trocarLink, excluir, limparCopias, esvaziar, linkBom, drive, situacao: async () => ({ roboLigado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, pedidosGeminiHoje: await Promise.all([1, 2, 3].map(async n => (await uso.findOne({ _id: hoje() + ':' + n }))?.n || 0)) }) });
   lixo.deleteMany({ manual: true, apagadoEm: { $lt: new Date(Date.now() - 2592e5) } })?.catch?.(() => {});
 };

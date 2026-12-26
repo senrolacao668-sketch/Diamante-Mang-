@@ -11,7 +11,7 @@ function analisarDrive(link) {
   const texto = String(link || '');
   let m = texto.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
   if (m) return { tipo: 'arquivo', id: m[1] };
-  m = texto.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?folders\/([\w-]+)/);
+  m = texto.match(/drive\.google\.com\/drive\/(?:u\/\d+\/)?(?:mobile\/)?folders\/([\w-]+)/);
   if (m) return { tipo: 'pasta', id: m[1] };
   m = texto.match(/drive\.google\.com\/open\?id=([\w-]+)/);
   if (m) return { tipo: 'arquivo', id: m[1] };

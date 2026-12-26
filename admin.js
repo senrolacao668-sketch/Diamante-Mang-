@@ -98,45 +98,36 @@ trava.value = localStorage.getItem('dm-trava') || '';
 trava.onchange = () => localStorage.setItem('dm-trava', trava.value);
 $('lote').before(trava);
 // Os dois campos usam o mesmo caminho: divide por obra e tudo cai em Aguardando
-let importando = false;
+// O lote roda no servidor: aqui só começa e mostra o andamento
 async function importar(link, texto) {
-  if (importando) return avisar('Espere o robô terminar.');
-  importando = true; $('puxarLote').disabled = true;
-  const andamento = t => { $('andamento').textContent = t; avisar(t); };
-  andamento('🤖 Abrindo o link...');
-  try {
-    const lote = await api('/api/admin/robo/lote', 'POST', { link, texto });
-    const atuais = lote && await api(CONTEUDOS);
-    if (!atuais) return andamento('Não consegui abrir o link.');
-    const obras = lote.obras.sort((a, b) => (b.capitulos?.length || 0) - (a.capitulos?.length || 0));
-    let novos = 0, completados = 0, repetidos = 0, falhas = 0, herdada = '';
-    for (const [n, o] of obras.entries()) {
-      $('andamento').textContent = `🤖 ${n + 1} de ${obras.length}: ${o.nome}`;
-      const ja = atuais.find(c => c.link === o.link);
-      const temNovos = ja && o.capitulos && o.capitulos.length !== ja.capitulos?.length;
-      if (ja && !temNovos && (ja.status === 'Publicado' || (ja.capa && ja.descricao && ja.ano && ja.categoria))) { herdada ||= ja.categoria; repetidos++; continue; }
-      const r = (await api('/api/admin/robo/analisar', 'POST', { texto: o.analisar || o.link, contexto: lote.contexto, lote: true,
-        limpo: o.capitulos ? { ...o.ia, tituloLimpo: o.ia?.tituloLimpo || o.nome } : o.ia }))?.itens?.[0];
-      const p = r?.preencher || {}, motivos = [...(r?.robo?.motivos || ['o robô não conseguiu ler esta obra'])];
-      // A sinopse da sua mensagem vai para a obra principal
-      const m = n === 0 && (o.capitulos || obras.length === 1) ? lote.msg : {};
-      let categoria = trava.value || p.categoria || o.ia?.categoriaProvavel || '';
-      if (!categoria && herdada) { categoria = herdada; motivos.push('categoria copiada da coleção: confira'); }
-      if (!categoria) motivos.push('escolha a categoria');
-      herdada ||= categoria;
-      const achado = { titulo: o.capitulos ? o.ia?.tituloLimpo || o.nome : m.titulo && obras.length === 1 ? m.titulo : p.titulo || o.nome,
-        descricao: m.descricao || p.descricao || '', ano: m.ano || p.ano, autor: m.autor || p.autor || '' };
-      const robo = { ...r?.robo, motivos };
-      const salvo = ja
-        ? await api(`${CONTEUDOS}/${ja.id}`, 'PUT', { ...ja, descricao: ja.descricao || achado.descricao, ano: ja.ano || achado.ano, categoria: ja.categoria || categoria,
-            capa: ja.capa || p.capa || '', capaUrl: ja.capa ? ja.capaUrl : p.capaUrl, capitulos: o.capitulos || ja.capitulos, robo })
-        : await api(CONTEUDOS, 'POST', { ...p, ...achado, categoria, link: o.link, capitulos: o.capitulos, textoColado: n === 0 ? texto : '',
-            idioma: p.idioma || 'Português', robo, status: 'Aguardando confirmação' });
-      if (!salvo) falhas++; else { ja ? completados++ : novos++; mostrar(); }
-    }
-    andamento(`Pronto: ${novos} novas em Aguardando, ${completados} revisadas, ${repetidos} repetidas, ${falhas} com falha.`);
-  } finally { importando = false; $('puxarLote').disabled = false; }
+  const r = await api('/api/admin/lote/iniciar', 'POST', { link, texto, trava: trava.value });
+  if (r) { avisar('🤖 Lote no servidor. Pode apagar a tela ou sair.'); painelLote(); }
 }
+const painel = el('div'); $('andamento').after(painel);
+let relogio, antes = '';
+async function painelLote() {
+  clearTimeout(relogio);
+  const s = await api('/api/admin/lote');
+  if (!s) return;
+  const ativo = s.estado !== 'parado';
+  $('andamento').textContent = s.abrindo ? '🤖 Abrindo o link...' : s.total || s.erro ?
+    `Lote ${s.estado}: ${s.total} no total • ${s.entraram} entraram • ${s.completados} completados • ${s.repetidos} repetidos • ${s.faltam} faltam • ${s.erros} com erro` : '';
+  painel.replaceChildren();
+  const linha = t => t && painel.append(el('p', '', t));
+  linha(s.erro);
+  linha(Object.entries(s.tipos).map(([k, n]) => `${k}: ${n}`).join(' • '));
+  s.porQue.forEach(linha);
+  if (s.bancoMB !== null) linha(`Banco: ${s.bancoMB} MB${s.bancoMB > 400 ? ' ⚠️ perto do limite de 512 MB do plano grátis do Atlas' : ''}`);
+  const botao = (t, acao) => { const b = el('button', '', t); b.type = 'button'; b.onclick = async () => { await api('/api/admin/lote/' + acao, 'POST', {}); painelLote(); }; painel.append(b); };
+  if (s.estado === 'rodando') botao('⏸️ Pausar', 'pausar');
+  if (s.estado === 'pausado') botao('▶️ Continuar', 'continuar');
+  if (ativo) botao('✖ Cancelar', 'cancelar');
+  const marca = `${s.entraram} ${s.completados}`;
+  if (antes && antes !== marca) mostrar();
+  antes = marca;
+  if (ativo) relogio = setTimeout(painelLote, 8000);
+}
+painelLote();
 $('puxarLote').onclick = () => {
   const link = $('lote').value.trim();
   if (!link) return avisar('Cole o link da pasta.');
@@ -182,7 +173,6 @@ async function roboAoColar() {
   ultimoLink = texto;
   const drive = texto.match(/https?:\/\/drive\.google\.com\/[^\s<>"']+/);
   if (drive && !editando) {
-    if (importando) { ultimoLink = ''; return avisar('Espere o robô terminar.'); }
     await importar(drive[0], texto);
     if ($('link').value.trim() === texto) { $('link').value = ''; ultimoLink = ''; }
     return;

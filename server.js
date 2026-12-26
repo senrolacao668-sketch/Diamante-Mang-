@@ -154,7 +154,7 @@ app.get('/api/capa/:id', soLiberado, async (req, res) => {
 const CHAVE = process.env.DRIVE_API_KEY, MAX_EPUB = 60 * 1024 * 1024;
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const drive = (caminho, q = {}) => fetch(`${DRIVE}${caminho}?${new URLSearchParams({ ...q, key: CHAVE })}`, { signal: AbortSignal.timeout(60000) });
-const idDrive = link => String(link).match(/drive\.google\.com\/(?:file\/d\/|drive\/(?:u\/\d+\/)?folders\/|open\?id=)([\w-]+)/)?.[1];
+const idDrive = link => String(link).match(/drive\.google\.com\/(?:file\/d\/|drive\/(?:u\/\d+\/)?(?:mobile\/)?folders\/|open\?id=)([\w-]+)/)?.[1];
 // Download do Drive: registra o erro real (sem a chave), tenta de novo só em limite passageiro e dá uma pausa
 const errosDrive = [], pausas = new Map();
 const AVISOS = {
@@ -332,6 +332,7 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
   conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios');
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
-  require('./saude')(app, db, { soAdmin, drive, baixar, robo }); // robô 2: saúde da biblioteca
+  const lote = require('./lote')(app, db, { soAdmin, robo, montar });
+  require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });
