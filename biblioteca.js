@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 
 // ===== CONTEÚDOS =====
-const API = '/api/conteudos';
+const API = '/api/catalogo';
 // Cada item: {id, titulo, descricao, capa, idioma, categoria, link, destaque}
 let conteudos = [];
 
@@ -423,7 +423,7 @@ categorias.forEach(([nome, icone]) => {
   b.onclick = () => {
     categoria = categoria === nome ? '' : nome;
     [...$('cats').children].forEach(x => x.classList.toggle('on', x === b && !!categoria));
-    mostrar();
+    carregar(false);
   };
   $('cats').append(b);
 });
@@ -438,7 +438,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   $('titulo').firstChild.textContent = aba === 'favoritos' ? '⭐ Favoritos'
     : aba === 'biblioteca' ? '📚 Minha Biblioteca' : '⭐ Mais Populares';
-  mostrar();
+  carregar(false);
 });
 let amostra = null;
 function abrirConfig() {
@@ -513,60 +513,36 @@ $('todos').onclick = () => {
 };
 $('busca').oninput = mostrar;
 $('mic').onclick = aoMicrofone;
-mostrar();
-(() => {
-// 50 por vez: o servidor busca, a tela só desenha o que já chegou
-const desenhar = mostrar;
-let pagina = 0, total = 0, chaveAtual = null, pedido = 0, carregando = false, espera;
-function filtro() {
-  const p = new URLSearchParams(), q = $('busca').value.trim();
-  if (q) p.set('q', q);
-  if (categoria) p.set('cat', categoria);
-  if (aba === 'favoritos') p.set('ids', favoritos.join(','));
-  if (aba === 'biblioteca') p.set('ids', [...new Set([...favoritos, ...Object.keys(progresso())])].join(','));
-  return p.toString();
-}
-function aviso(texto, acao) {
-  const b = el(acao ? 'button' : 'p', 'vazio', texto);
-  if (acao) b.onclick = acao;
-  return b;
-}
-const olho = new IntersectionObserver(v => { if (v[0].isIntersecting && !carregando) carregar(); });
-function pintar() {
-  desenhar();
-  olho.disconnect();
-  if (conteudos.length < total) {
-    const mais = aviso(`Mostrar mais (${conteudos.length} de ${total})`, () => carregar());
-    $('lista').append(mais); olho.observe(mais);
+let pag = 0, totalCat = 0, carregandoCat = false;
+async function carregar(continuar) {
+  if (carregandoCat) return; carregandoCat = true;
+  const q = new URLSearchParams({ pag: continuar ? ++pag : (pag = 0) });
+  const busca = $('busca').value.trim(); if (busca) q.set('q', busca);
+  if (categoria) q.set('cat', categoria);
+  if (aba === 'favoritos' || aba === 'biblioteca') {
+    const ids = [...new Set([...favoritos, ...Object.keys(progresso())])];
+    if (!ids.length) { conteudos = []; totalCat = 0; carregandoCat = false; return mostrar(); }
+    q.set('ids', ids.join(','));
   }
-}
-async function carregar(zerar) {
-  const meu = ++pedido; carregando = true;
-  if (zerar) { pagina = 0; conteudos = []; total = 0; $('destaque').replaceChildren(); $('lista').replaceChildren(aviso('Carregando...')); }
   try {
-    const r = await fetch(`/api/catalogo?${chaveAtual}&pag=${pagina}`);
+    const r = await fetch(API + '?' + q);
     if (r.status === 401) return location.href = '/';
-    if (!r.ok) throw new Error();
+    if (!r.ok) throw new Error('catalogo');
     const d = await r.json();
-    if (meu !== pedido) return;
-    conteudos = conteudos.concat(d.itens); total = d.total; pagina++; pintar(); carregando = false;
+    conteudos = continuar ? [...conteudos, ...d.itens] : d.itens;
+    totalCat = d.total; mostrar();
+    if (conteudos.length < totalCat) {
+      const b = el('button', 'vazio', `Mostrar mais (${conteudos.length} de ${totalCat})`);
+      b.onclick = () => carregar(true); $('lista').append(b);
+    }
   } catch {
-    if (meu !== pedido) return;
-    olho.disconnect();
-    $('lista').append(aviso('⚠️ Não consegui carregar. Seus livros continuam salvos. Toque para tentar de novo.', () => carregar(zerar)));
-    carregando = false;
-  }
+    const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque para tentar de novo.');
+    b.onclick = () => carregar(false); $('lista').replaceChildren(b);
+  } finally { carregandoCat = false; }
 }
-window.mostrar = () => {
-  const f = filtro();
-  if (f === chaveAtual) return pintar();
-  chaveAtual = f; pedido++; carregando = true;
-  $('destaque').replaceChildren(); $('lista').replaceChildren(aviso('Carregando...'));
-  clearTimeout(espera); espera = setTimeout(() => carregar(true), 350);
-};
-$('busca').oninput = window.mostrar;
-window.mostrar();
-})();
+let esperaBusca;
+$('busca').oninput = () => { clearTimeout(esperaBusca); esperaBusca = setTimeout(() => carregar(false), 400); };
+carregar(false);
 
 // Administrador logado: atalho para o painel, sem digitar /admin
 fetch('/api/eu').then(r => r.json()).then(d => {
