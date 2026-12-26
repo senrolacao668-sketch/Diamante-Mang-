@@ -10,7 +10,8 @@ app.use(express.json({ limit: '2mb' }));
 const robo = require('./robo');
 const narracao = require('./narracao');
 const { Readable } = require('stream'), { pipeline } = require('stream/promises');
-let conteudos, usuarios;
+let conteudos, usuarios, bloqueados;
+const hora = { de: 0, n: 0 };
 
 // Sessão: cookie assinado, válido por 7 dias
 const assinar = t => crypto.createHmac('sha256', SESSION_SECRET + ADMIN_SENHA).update(t).digest('base64url');
@@ -68,9 +69,13 @@ app.post('/api/cadastro', limite, async (req, res) => {
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 200) return res.status(400).json({ erro: 'E-mail inválido.' });
   if (senha.length < 6 || senha.length > 72) return res.status(400).json({ erro: 'A senha precisa ter de 6 a 72 caracteres.' });
   if (ADMIN_EMAIL && email === ADMIN_EMAIL.trim().toLowerCase()) return res.status(409).json({ erro: 'Este e-mail é do administrador. Use o botão ENTRAR.' });
-  try { await usuarios.insertOne({ _id: email, hash: await bcrypt.hash(senha, 10), status: 'Aguardando' }); }
-  catch (e) { if (e.code === 11000) return res.status(409).json({ erro: 'Este e-mail já fez um pedido.' }); throw e; }
-  res.json({ ok: true });
+  if (await bloqueados?.findOne({ _id: email })) return res.status(403).json({ erro: 'Este e-mail não pode ser usado.' });
+  if (Date.now() - hora.de > 36e5) Object.assign(hora, { de: Date.now(), n: 0 });
+  if (hora.n >= 30) return res.status(429).json({ erro: 'Muitos cadastros agora. Tente daqui a pouco.' });
+  hora.n++;
+  try { await usuarios.insertOne({ _id: email, hash: await bcrypt.hash(senha, 10), status: 'Liberado', criado: Date.now(), criadoDia: new Date(Date.now() - 108e5).toISOString().slice(0, 10) }); }
+  catch (e) { if (e.code === 11000) return res.status(409).json({ erro: 'Este e-mail já tem conta. Use o botão ENTRAR.' }); throw e; }
+  entrar(res, 'usr', { email }); res.json({ ok: true }); // entra na hora
 });
 app.use('/api/narracao', soLiberado, narracao); // só quem fez login
 app.post('/api/sair', (req, res) => { res.clearCookie('adm'); res.clearCookie('usr'); res.json({ ok: true }); });
@@ -334,6 +339,8 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
+  bloqueados = db.collection('bloqueados');
   require('./capas')(app, db, { soAdmin }); // compressor de capas
+  require('./usuarios')(app, db, { soAdmin, soLiberado, ehAdmin, sessao }); // usuários, perfil e sugestões
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });

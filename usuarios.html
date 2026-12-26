@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Usuários</title>
+<style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px}button,a,input{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:10px 14px;margin:3px;font:inherit;text-decoration:none}input{width:90%}.c{border:1px solid #2f7bff;border-radius:14px;padding:10px;margin:8px 0}.c img{width:44px;height:44px;border-radius:50%;float:right}small{display:block;opacity:.8}</style></head><body>
+<a href="/admin">⬅ Admin</a><h2>👥 Usuários</h2><p id="n">Carregando...</p><button id="a">Usuários</button><button id="b">Sugestões</button><button id="d">Bloqueados</button><input id="q" placeholder="Buscar por nome ou e-mail"><div id="l"></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
+let d,aba='u';
+const hm=s=>Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'min',data=t=>t?new Date(t).toLocaleString('pt-BR'):'—';
+async function post(u,b={}){await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});await ver()}
+const botao=(p,t,f)=>{const b=el('button',t);b.onclick=f;p.append(b)};
+function mostrar(){const q=$('q').value.toLowerCase(),L=$('l');L.replaceChildren();
+const caixa=()=>{const c=el('div','','c');L.append(c);return c};
+if(aba==='u')d.usuarios.filter(u=>(u.nome+u.email).toLowerCase().includes(q)).forEach(u=>{const c=caixa();if(u.foto){const i=el('img');i.src=u.foto;c.append(i)}
+c.append(el('b',(u.online?'🟢 ':'⚪ ')+(u.nome||'(sem nome)')),el('small',u.email),el('small','Gosta: '+(u.interesses.join(', ')||'—')),el('small','Cadastro: '+data(u.criado)+' • Último acesso: '+data(u.visto)),el('small','Lendo: '+(u.online&&u.lendo||'—')),el('small','Leitura hoje: '+hm(u.hoje)+' • total: '+hm(u.total)));
+for(const[t,a]of[['Remover','remover'],['Bloquear','bloquear']])botao(c,t,()=>confirm(t+' '+(u.nome||'')+' — '+u.email+'?')&&post('/api/usuarios/'+u.cod+'/'+a))});
+if(aba==='s')d.sugestoes.forEach(s=>{const c=caixa();c.append(el('b',(s.status==='aprovada'?'✅ ':'🆕 ')+(s.nome||'(sem nome)')),el('small',s.email+' • '+data(s.quando)),el('p',s.texto));botao(c,'Aprovar',()=>post('/api/sugestoes/'+s._id+'/aprovar'));botao(c,'Remover',()=>confirm('Remover esta sugestão?')&&post('/api/sugestoes/'+s._id+'/remover'))});
+if(aba==='b')d.bloqueados.forEach(e=>{const c=caixa();c.append(el('span',e));botao(c,'Desbloquear',()=>post('/api/desbloquear',{email:e}))});
+if(!L.children.length)L.append(el('p','Nada aqui.'))}
+async function ver(){const r=await fetch('/api/usuarios');if(r.status===401)return location.href='/admin';d=await r.json();const u=d.usuarios;$('n').textContent=`Total: ${u.length} • Online agora: ${u.filter(x=>x.online).length} • Novos hoje: ${u.filter(x=>x.novo).length} • Sugestões novas: ${d.sugestoes.filter(x=>x.status==='nova').length}`;mostrar()}
+$('a').onclick=()=>{aba='u';mostrar()};$('b').onclick=()=>{aba='s';mostrar()};$('d').onclick=()=>{aba='b';mostrar()};$('q').oninput=mostrar;ver();setInterval(ver,30000);
+</script></body></html>

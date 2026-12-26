@@ -15,7 +15,7 @@ function aoEntrar(email, senha) {
 function aoCriarConta() {
   const email = $('email').value.trim(), senha = $('senha').value;
   if (!email || !senha) return $('aviso').textContent = 'Preencha e-mail e senha e toque em Criar minha conta.';
-  enviar('/api/cadastro', email, senha, () => $('aviso').textContent = 'Pedido enviado! Aguarde a aprovação.');
+  enviar('/api/cadastro', email, senha, () => location.href = '/biblioteca.html');
 }
 // ================================
 

@@ -175,19 +175,15 @@ async function mostrar() {
   const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
   if (!conteudos || !pedidos) return;
   $('pedidos').replaceChildren();
-  if (!pedidos.length) $('pedidos').append(el('p', 'item', 'Nenhum pedido de acesso no momento.'));
+  const abaUsuarios = el('a', '', '👥 Ver usuários e sugestões'); abaUsuarios.href = '/usuarios';
+  abaUsuarios.style.cssText = 'display:block;text-align:center;padding:14px;border:2px solid #2f7bff;border-radius:999px;color:#fff;text-decoration:none';
+  $('pedidos').append(abaUsuarios);
   const novos = conteudos.filter(c => c.status !== 'Publicado'), prontos = conteudos.filter(c => c.status === 'Publicado');
   $('total').textContent = prontos.length;
   aguardando = novos.map(c => c.id);
   barraMassa();
   $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nada aguardando.')]));
   $('lista').replaceChildren(...prontos.map(cartao));
-  // Cada pedido: {email, status}. O cadastro (servidor) é que vai criar esses pedidos.
-  pedidos.forEach(p => {
-    const decidir = status => async () => { await api('/api/pedidos/' + encodeURIComponent(p.email), 'PATCH', { status }); mostrar(); };
-    linha($('pedidos'), [el('b', '', p.email), el('p', '', p.status || 'Aguardando')],
-      [['Liberar', 'sim', decidir('Liberado')], ['Rejeitar', 'nao', decidir('Rejeitado')]]);
-  });
 }
 $('publicar').onclick = () => guardar(editando && statusEditando === 'Publicado' ? 'Publicado' : 'Aguardando confirmação');
 $('publicar').lastElementChild && ($('publicar').lastElementChild.textContent = 'Vai para Aguardando confirmação');
