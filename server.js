@@ -334,5 +334,6 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
+  require('./capas')(app, db, { soAdmin }); // compressor de capas
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });
