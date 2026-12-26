@@ -514,15 +514,59 @@ $('todos').onclick = () => {
 $('busca').oninput = mostrar;
 $('mic').onclick = aoMicrofone;
 mostrar();
-fetch(API).then(r => {
-  if (r.status === 401) location.href = '/';
-  return r.ok ? r.json() : Promise.reject();
-}).then(d => { conteudos = d; mostrar(); })
-  .catch(() => {
-  const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque para tentar de novo.');
-  b.onclick = () => location.reload();
-  $('lista').replaceChildren(b);
-});
+(() => {
+// 50 por vez: o servidor busca, a tela só desenha o que já chegou
+const desenhar = mostrar;
+let pagina = 0, total = 0, chaveAtual = null, pedido = 0, carregando = false, espera;
+function filtro() {
+  const p = new URLSearchParams(), q = $('busca').value.trim();
+  if (q) p.set('q', q);
+  if (categoria) p.set('cat', categoria);
+  if (aba === 'favoritos') p.set('ids', favoritos.join(','));
+  if (aba === 'biblioteca') p.set('ids', [...new Set([...favoritos, ...Object.keys(progresso())])].join(','));
+  return p.toString();
+}
+function aviso(texto, acao) {
+  const b = el(acao ? 'button' : 'p', 'vazio', texto);
+  if (acao) b.onclick = acao;
+  return b;
+}
+const olho = new IntersectionObserver(v => { if (v[0].isIntersecting && !carregando) carregar(); });
+function pintar() {
+  desenhar();
+  olho.disconnect();
+  if (conteudos.length < total) {
+    const mais = aviso(`Mostrar mais (${conteudos.length} de ${total})`, () => carregar());
+    $('lista').append(mais); olho.observe(mais);
+  }
+}
+async function carregar(zerar) {
+  const meu = ++pedido; carregando = true;
+  if (zerar) { pagina = 0; conteudos = []; total = 0; $('destaque').replaceChildren(); $('lista').replaceChildren(aviso('Carregando...')); }
+  try {
+    const r = await fetch(`/api/catalogo?${chaveAtual}&pag=${pagina}`);
+    if (r.status === 401) return location.href = '/';
+    if (!r.ok) throw new Error();
+    const d = await r.json();
+    if (meu !== pedido) return;
+    conteudos = conteudos.concat(d.itens); total = d.total; pagina++; pintar(); carregando = false;
+  } catch {
+    if (meu !== pedido) return;
+    olho.disconnect();
+    $('lista').append(aviso('⚠️ Não consegui carregar. Seus livros continuam salvos. Toque para tentar de novo.', () => carregar(zerar)));
+    carregando = false;
+  }
+}
+window.mostrar = () => {
+  const f = filtro();
+  if (f === chaveAtual) return pintar();
+  chaveAtual = f; pedido++; carregando = true;
+  $('destaque').replaceChildren(); $('lista').replaceChildren(aviso('Carregando...'));
+  clearTimeout(espera); espera = setTimeout(() => carregar(true), 350);
+};
+$('busca').oninput = window.mostrar;
+window.mostrar();
+})();
 
 // Administrador logado: atalho para o painel, sem digitar /admin
 fetch('/api/eu').then(r => r.json()).then(d => {

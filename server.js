@@ -342,5 +342,6 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   bloqueados = db.collection('bloqueados');
   require('./capas')(app, db, { soAdmin }); // compressor de capas
   require('./usuarios')(app, db, { soAdmin, soLiberado, ehAdmin, sessao }); // usuários, perfil e sugestões
+  require('./leve')(app, db, { soAdmin, soLiberado, saida }); // biblioteca em partes e Enviar 50
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });

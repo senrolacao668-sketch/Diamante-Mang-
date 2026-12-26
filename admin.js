@@ -161,7 +161,12 @@ function barraMassa() {
   if (!marcados) {
     if (!aguardando.length) return;
     botao('☑️ Selecionar vários', '', () => { marcados = new Set(); mostrar(); });
-    botao(`✈️ Enviar tudo (${aguardando.length})`, 'sim', () => agir('enviar', aguardando, `Enviar ${aguardando.length} cards para a biblioteca?`));
+    botao(`✈️ Enviar 50 (aguardando ${aguardando.length})`, 'sim', async e => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Enviando 50...';
+      const r = await api('/api/admin/enviar50', 'POST', {});
+      if (r) { $('massa-aviso').textContent = r.aviso; avisar(r.aviso); }
+      await mostrar(); b.disabled = false; contagem();
+    });
   } else {
     const n = marcados.size;
     botao(`✈️ Enviar selecionados (${n})`, 'sim', () => agir('enviar', [...marcados], `Enviar ${n} cards para a biblioteca?`));
@@ -253,3 +258,9 @@ const saudeLink = el('a', '', '🩺 Saúde da biblioteca');
 saudeLink.href = '/saude';
 saudeLink.style.cssText = 'display:block;text-align:center;margin:12px;padding:14px;border:2px solid #2f7bff;border-radius:999px;background:#0d1650;color:#fff;font-weight:700;text-decoration:none';
 $('link').parentElement.before(saudeLink);
+
+// Prova de que nada sumiu: quantos há em cada situação
+const quadro = el('p', '', 'Contando...');
+massa.before(quadro);
+function contagem() { fetch('/api/contagem').then(r => r.json()).then(d => quadro.textContent = `📊 ${d.status.join(' • ')} • lixeira: ${d.lixeira}`).catch(() => quadro.textContent = '📊 Não consegui contar agora.'); }
+contagem();

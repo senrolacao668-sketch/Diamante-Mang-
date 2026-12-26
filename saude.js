@@ -111,7 +111,8 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     // Mesmo arquivo em dois cards: o segundo sai da vitrine, sem apagar
     if (c.status === 'Publicado') {
       const chave = x => arquivoDe(x.link) && !x.capitulos ? arquivoDe(x.link) : x.link;
-      const gemeo = (await todos()).find(x => String(x._id) !== id && x.status === 'Publicado' && chave(x) === chave(c) && String(x._id) < id);
+      const um_arq = !c.capitulos && arquivoDe(c.link);
+      const gemeo = await cont.findOne({ status: 'Publicado', _id: { $lt: c._id }, link: um_arq ? { $regex: `/file/d/${um_arq}/` } : c.link }, { projection: { _id: 1 } });
       if (gemeo) {
         await cont.updateOne({ _id: c._id }, { $set: { status: 'Aguardando confirmação' } });
         await anotar(`Mesmo arquivo, tirei um da vitrine: ${c.titulo}`, { tipo: 'campos', id, antes: { status: c.status } });
@@ -191,7 +192,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   // ---- Piloto automático ----
   async function passo() {
     if (!(await cfg.findOne({ _id: 'robo' }))?.ligado) { agora = 'Parado'; return 5000; }
-    const lista = await todos(), vistos = new Map((await fila.find({}).toArray()).map(x => [x._id, x]));
+    const lista = await cont.find({}, { projection: { capaDados: 0, textoColado: 0, descricao: 0, robo: 0 } }).toArray(), vistos = new Map((await fila.find({}).toArray()).map(x => [x._id, x]));
     const livre = c => !(vistos.get(String(c._id))?.adiar > Date.now());
     let c = lista.find(c => !vistos.has(String(c._id)));
     if (!c) {
@@ -227,6 +228,11 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
     }
     return Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.size]));
   }
+  rota('get', '/api/saude/pulso', async () => ({
+    ligado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, teto: Number(GEMINI_TETO_DIA),
+    total: await cont.countDocuments({}), varridos: await fila.countDocuments({ _id: { $not: /^grupo:/ } }),
+    gasto: await Promise.all(chaves.map(async (k, i) => k ? (await uso.findOne({ _id: hoje() + ':' + (i + 1) }))?.n || 0 : null)),
+  }));
   rota('get', '/api/saude', async () => {
     const l = await todos(), v = new Map((await fila.find({}).toArray()).map(x => [x._id, x])), ids = g => g.map(c => String(c._id));
     const difer = new Set((await cfg.findOne({ _id: 'diferentes' }))?.lista || []), q = f => l.filter(f).map(c => [String(c._id)]);
