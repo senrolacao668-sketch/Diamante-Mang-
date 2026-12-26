@@ -205,12 +205,95 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     if (!t.endsWith('?') && !/\b(nao|exclu|apag)/.test(t) && /^(resolv|faz|faca)\w*( \w+)? tudo|^resolv|\b(colo[cq]|bot|preench|complet)\w*\b.*\b(capa|descri|ano|tudo)/.test(t)) { await destravar(true); return true; }
     return false;
   }
+  // ---- Ordens do Mestre: funcionam sem IA, com número atual ----
+  const cards = () => db.collection('conteudos');
+  const POUCO = { projection: { titulo: 1, link: 1, categoria: 1, status: 1, temCapa: 1, capaUrl: 1, peneira: 1, liberado: 1 } };
+  const ruimNome = t => !norm(t).trim() || /^(sem titulo|((epub\d*|pdf|mobi|cbz|e|ebook|\d+) ?)+)$/.test(norm(t).trim()) || /https?:|www\.|\S@\S|\.(pdf|epub|mobi|cbz|cbr|docx?)\b|_{2,}/i.test(t);
+  const semCapa = c => !c.temCapa && !c.capaUrl;
+  const CATS = ['Mangá Anime', 'Filmes', 'Séries', 'Livros', 'HQs', 'Animes'];
+  async function numeros() {
+    const c = cards(), pen = await c.find({ peneira: true, status: { $ne: 'Publicado' } }, POUCO).toArray();
+    return `Agora: ${await c.countDocuments({})} no total, ${await c.countDocuments({ status: 'Publicado' })} publicados, ${pen.length} na peneira (${pen.filter(semCapa).length} sem capa, ${pen.filter(x => ruimNome(x.titulo)).length} nome estranho, ${pen.filter(x => !x.categoria).length} sem categoria). Sem descrição: ${await c.countDocuments({ descricao: { $in: [null, ''] } })}. Sem ano: ${await c.countDocuments({ ano: { $in: [null, 0, ''] } })}.`;
+  }
+  const mexer = async (c, set, antes, texto) => { await cards().updateOne({ _id: c._id }, { $set: set }); await anotar(texto, { tipo: 'campos', id: String(c._id), antes }); };
+  async function ajustarPeneira() {
+    const pen = await cards().find({ peneira: true, status: { $ne: 'Publicado' } }, POUCO).toArray();
+    if (!pen.length) return 'A peneira está vazia. ' + await numeros();
+    let nomes = 0;
+    // Nome sujo ela mesma limpa, sem IA
+    for (const c of pen.filter(c => ruimNome(c.titulo))) {
+      const limpo = String(c.titulo || '').replace(/(https?:\/\/|www\.)\S+|\S*@\S+|\.(pdf|epub|mobi|cbz|cbr|docx?)\b/gi, ' ').replace(/_+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–.]+|[\s\-–]+$/g, '');
+      if (limpo !== c.titulo && !ruimNome(limpo)) { await mexer(c, { titulo: limpo }, { titulo: c.titulo }, `Supervisora limpou o nome: ${limpo}`); nomes++; }
+    }
+    for (const c of pen) { await fila.deleteOne({ _id: String(c._id) }); await db.collection('capa_tentativas').deleteOne({ _id: String(c._id) }); }
+    await executar({ tipo: 'ligar' });
+    await cfg.updateOne({ _id: 'tarefa' }, { $set: { quando: Date.now(), ids: pen.map(c => String(c._id)) } }, { upsert: true });
+    return `✅ Peneira (${pen.length}): limpei ${nomes} nome(s), ${pen.filter(semCapa).length} voltaram para buscar capa, liguei o robô e mandei ${pen.length} revisar com a Gemini que tiver cota. Quem ficar completo sai sozinho em até 1 minuto.`;
+  }
+  async function achar(nome) {
+    const n = norm(nome).trim(); if (n.length < 3) return [];
+    const l = await cards().find({}, { projection: { titulo: 1, categoria: 1, capaUrl: 1 } }).toArray();
+    const igual = l.filter(c => norm(c.titulo).trim() === n);
+    return igual.length ? igual : l.filter(c => norm(c.titulo).includes(n));
+  }
+  async function umSo(nome, dizer) {
+    const a = await achar(nome);
+    if (a.length === 1) return a[0];
+    await dizer(a.length ? `Achei ${a.length}. Repita com o nome completo: ${a.slice(0, 8).map(c => c.titulo).join(' | ')}` : `Não achei card com "${nome}".`);
+  }
+  async function direto(texto) {
+    const t = norm(texto).trim(), dizer = m => falar('supervisora', m).then(() => true), pergunta = texto.trim().endsWith('?');
+    if (/peneira/.test(t) && /\b(ajust|limp|arrum|resolv|consert|complet|trabalh)\w*/.test(t) && !pergunta && !/\bnao\b/.test(t)) return dizer(await ajustarPeneira());
+    if (pergunta && /peneira|quantos|como (esta|ta)/.test(t) || /^(me )?(da|mostra)?\s*(o )?relatorio/.test(t)) return dizer(await numeros());
+    if (pergunta || /\bnao\b/.test(t)) return false;
+    if (/^acord|\b(acorda|liga)\w*.*(robo|gemini)/.test(t)) { await executar({ tipo: 'ligar' }); return dizer('✅ Robô ligado. Ele usa a Gemini que tiver cota.'); }
+    if (/\b(mand|envi|public)\w*.*complet/.test(t)) {
+      const ids = (await cards().find({ status: { $ne: 'Publicado' }, peneira: { $ne: true } }, POUCO).toArray()).filter(c => !semCapa(c) && !ruimNome(c.titulo) && c.categoria).map(c => String(c._id));
+      return dizer(ids.length ? (await lote.enviar(ids)).aviso : 'Não há completo esperando envio.');
+    }
+    const bruto = texto.trim().replace(/[.!]+$/, '');
+    let m = bruto.match(/^(?:muda|mude|troca|troque)\s+(?:a\s+)?(capa|foto|categoria|o nome|nome|o t[ií]tulo|t[ií]tulo)\s+(?:do|da|de)\s+(?:card\s+)?(.+?)\s+(?:para|pra|por)\s+(.+)$/i);
+    if (m) {
+      const [, oque, nome, novo] = m, c = await umSo(nome, dizer); if (!c) return true;
+      if (/capa|foto/i.test(oque)) {
+        if (!/^https:\/\/\S+$/.test(novo)) return dizer('Para a capa, mande o endereço da imagem começando com https://');
+        const velho = await cards().findOne({ _id: c._id });
+        await mexer(c, { capaUrl: novo, temCapa: false, capaDados: '' }, { capaUrl: velho.capaUrl || '', temCapa: !!velho.temCapa, capaDados: velho.capaDados || '' }, `Supervisora trocou a capa: ${c.titulo}`);
+      } else if (/categoria/i.test(oque)) {
+        const cat = CATS.find(k => norm(k).trim() === norm(novo).trim());
+        if (!cat) return dizer('Categorias: ' + CATS.join(', '));
+        await mexer(c, { categoria: cat }, { categoria: c.categoria || '' }, `Supervisora mudou a categoria: ${c.titulo}`);
+      } else await mexer(c, { titulo: novo.slice(0, 200) }, { titulo: c.titulo }, `Supervisora mudou o nome: ${c.titulo} → ${novo}`);
+      return dizer(`✅ Mudei ${oque} de "${c.titulo}". Dá para desfazer no Registro.`);
+    }
+    m = bruto.match(/^(?:tira|tire|remove|remova|retira|apaga|apague|exclui|exclua|excluir)\s+(?:o\s+)?(?:card\s+|livro\s+|gibi\s+)?(.+?)(?:\s+da biblioteca)?$/i);
+    if (m && !/lixeira|integrante|usuario|peneira|c[oó]pia|tudo|conversa/i.test(m[1])) {
+      const c = await umSo(m[1], dizer); if (!c) return true;
+      await excluir(String(c._id)); return dizer(`✅ Tirei "${c.titulo}". Está na lixeira por 3 dias, dá para restaurar.`);
+    }
+    if (/integrante|usuario|bloque/.test(t)) return dizer('Ainda não consigo mexer em usuários: falta ligar essa parte. Use a tela de Usuários.');
+    return false;
+  }
+  // Só o que precisa da atenção do Mestre
+  rota('get', '/api/supervisora/avisos', async () => {
+    const s = await situacao(), a = [];
+    const esperando = await cards().countDocuments({ peneira: true, status: { $ne: 'Publicado' } });
+    if (!s.roboLigado && esperando) a.push(`Robô parado com ${esperando} na peneira`);
+    if (s.roboLigado && /^Pausa/.test(s.agora)) a.push(s.agora.slice(0, 110));
+    const l = await lote?.situacao();
+    if (l?.erro) a.push('Lote: ' + l.erro);
+    else if (l?.estado === 'pausado') a.push('Lote pausado');
+    else if (l?.estado === 'rodando' && l.minutos >= 10) a.push('Lote parece travado');
+    const fim = (await chat.find({}).toArray()).filter(x => x.quem === 'supervisora' && /^📊/.test(x.texto) && Date.now() - x.quando < 36e5).at(-1);
+    if (fim) a.push(fim.texto.slice(0, 110));
+    return { avisos: a };
+  });
   rota('post', '/api/supervisora/falar', async req => {
     const texto = String(req.body?.texto || '').trim().slice(0, 2000); if (!texto) return;
     const dados = JSON.stringify(await obra(texto));
     const pedido = `DADOS DA OBRA: ${dados}\nMESTRE: ${texto}`;
     await falar('mestre', texto);
-    try { if (await comando(texto)) return; }
+    try { if (await direto(texto) || await comando(texto)) return; }
     catch (e) { return falar('supervisora', '⚠️ Não consegui fazer: ' + e.message); }
     try { await pensar(pedido); }
     catch (e) { await falar('supervisora', '⚠️ Não consegui responder: ' + e.message); }

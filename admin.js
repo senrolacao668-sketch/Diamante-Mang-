@@ -294,3 +294,9 @@ saudeLink.href = '/saude';
 saudeLink.style.cssText = 'display:block;text-align:center;margin:12px;padding:14px;border:2px solid #2f7bff;border-radius:999px;background:#0d1650;color:#fff;font-weight:700;text-decoration:none';
 $('link').parentElement.before(saudeLink);
 
+
+;(()=>{const faixa=document.createElement('div');faixa.style.cssText='display:none;position:fixed;top:0;left:0;right:0;z-index:999;background:#ffd21f;color:#111;font:600 13px sans-serif;padding:8px 12px;text-align:center';document.body.append(faixa);
+let visto='';try{visto=localStorage.getItem('aviso-visto')||''}catch{}let atual='';
+faixa.onclick=()=>{visto=atual;try{localStorage.setItem('aviso-visto',visto)}catch{}faixa.style.display='none'};
+const ver=async()=>{if(document.hidden)return;try{const r=await fetch('/api/supervisora/avisos');if(!r.ok)return;atual=(await r.json()).avisos.join(' • ');faixa.textContent=atual+'  ✖';faixa.style.display=atual&&atual!==visto?'block':'none'}catch{}};
+ver();setInterval(ver,60000)})();
