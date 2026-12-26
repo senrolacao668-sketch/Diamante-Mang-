@@ -115,6 +115,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     if (o.tipo === 'limparcopias') return limparCopias();
     if (o.tipo === 'esvaziar') return esvaziar();
     if (o.tipo === 'linkbom') return linkBom(o.id);
+    if (o.tipo === 'enviartudo') return falar('supervisora', (await lote.enviar(null)).aviso);
     throw new Error('Ordem desconhecida.');
   }
 
@@ -152,6 +153,12 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const quebrados = l.filter(c => v.get(String(c._id))?.link === 'quebrado');
     let alvos = l.filter(c => norm(c.titulo).length > 3 && (' ' + t.replace(/[^a-z0-9]+/g, ' ') + ' ').includes(' ' + norm(c.titulo).replace(/[^a-z0-9]+/g, ' ').trim() + ' '));
     const dizer = m => falar('supervisora', m).then(() => true);
+    if (/\b(envi|mand|public)\w* (tudo|todos)\b/.test(t) && !/\bnao\b|\?$/.test(t)) {
+      const n = l.filter(c => c.status !== 'Publicado').length;
+      if (!n) return dizer('Não há card aguardando.');
+      await ordens.insertOne({ ordem: { tipo: 'enviartudo' }, texto: `ENVIAR ${n} cards aguardando para a biblioteca`, quando: Date.now() });
+      return dizer(`Há ${n} aguardando. Toque em Permitir para enviar.`);
+    }
     if (/\blote\b/.test(t) && lote) {
       const acao = /\b(paus|para)/.test(t) ? 'pausar' : /\b(cancel)/.test(t) ? 'cancelar' : /\b(continu|retom|volta)/.test(t) ? 'continuar' : '';
       if (acao && !t.endsWith('?') && !/\bnao\b/.test(t)) await lote.controlar(acao);

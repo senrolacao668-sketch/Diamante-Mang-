@@ -68,6 +68,7 @@ module.exports = (app, db, { soAdmin, robo, montar }) => {
         if (l.abrir) { await abrir(l); if ((await ler()).abrir) break; continue; }
         const item = (await fila.find({ status: 'fila' }).sort({ tentativas: 1, ordem: 1 }).limit(1).toArray())[0];
         if (!item) { await gravar({ estado: 'parado', fim: Date.now() }); break; }
+        await gravar({ atual: item.obra.nome, desde: Date.now() });
         try { await fila.updateOne({ _id: item._id }, { $set: await fazer(item, l) }); }
         catch (e) {
           const t = item.tentativas + 1;
@@ -85,7 +86,7 @@ module.exports = (app, db, { soAdmin, robo, montar }) => {
     const n = f => itens.filter(f).length;
     let banco = null;
     try { const s = await db.command({ dbStats: 1 }); banco = Math.round(((s.dataSize || 0) + (s.indexSize || 0)) / 1048576); } catch {}
-    return { estado: l.estado, abrindo: !!l.abrir && l.estado !== 'parado', erro: l.erro || '', total: itens.length,
+    return { atual: l.estado === 'rodando' ? l.atual || '' : '', minutos: l.desde ? Math.floor((Date.now() - l.desde) / 60000) : 0, estado: l.estado, abrindo: !!l.abrir && l.estado !== 'parado', erro: l.erro || '', total: itens.length,
       entraram: n(i => i.status === 'feito' && i.novo), completados: n(i => i.status === 'feito' && !i.novo), repetidos: n(i => i.status === 'repetido'),
       faltam: n(i => i.status === 'fila'), erros: n(i => i.status === 'erro'),
       porQue: itens.filter(i => i.status === 'erro').slice(0, 10).map(i => `${i.obra.nome}: ${i.erro}`), tipos, bancoMB: banco };
@@ -98,11 +99,45 @@ module.exports = (app, db, { soAdmin, robo, montar }) => {
     else throw new Error(`Não há lote para ${acao}.`);
   }
 
+  // Enviar ou excluir vários de uma vez. ids null = todos os que estão aguardando
+  const chaves = async ids => {
+    const todos = await cont.find({ status: { $ne: 'Publicado' } }).toArray();
+    return ids ? todos.filter(c => ids.includes(String(c._id))) : todos;
+  };
+  async function enviar(ids) {
+    // Repetido que você tirou da vitrine (link guardado como reserva) não volta sozinho
+    const reservas = new Set((await cont.find({}).toArray()).flatMap(c => c.reservas || []));
+    const ocultos = new Set((await db.collection('saude_log').find({}).toArray()).filter(x => x.desfazer?.tipo === 'repetido').flatMap(x => (x.desfazer.ocultos || []).map(o => o.id)));
+    const lista = await chaves(ids), falhas = [];
+    let enviados = 0, semCategoria = 0, repetidos = 0;
+    for (const c of lista) {
+      if (reservas.has(c.link) || ocultos.has(String(c._id))) repetidos++;
+      else if (!c.categoria) semCategoria++;
+      else try { await cont.updateOne({ _id: c._id }, { $set: { status: 'Publicado' } }); enviados++; }
+      catch (e) { falhas.push(`${c.titulo}: ${e.message}`); }
+    }
+    return { aviso: `Enviados: ${enviados} de ${lista.length}. Ficaram aguardando: ${semCategoria} sem categoria, ${repetidos} repetidos escondidos, ${falhas.length} com erro.${falhas.length ? ' ' + falhas.slice(0, 3).join(' | ') : ''}` };
+  }
+  async function excluir(ids) {
+    if (!Array.isArray(ids) || !ids.length) throw new Error('Nada selecionado.');
+    let n = 0, erros = 0;
+    for (const c of await chaves(ids)) try {
+      // Vai para a lixeira (3 dias para restaurar), nunca apaga direto
+      const lixo = db.collection('lixeira');
+      await lixo.deleteOne({ _id: c._id });
+      await lixo.insertOne({ _id: c._id, doc: c, titulo: c.titulo, manual: true, apagadoEm: new Date() });
+      await cont.deleteOne({ _id: c._id }); n++;
+    } catch { erros++; }
+    return { aviso: `${n} foram para a lixeira (dá para restaurar por 3 dias). ${erros} com erro.` };
+  }
+
   const rota = (m, url, f) => app[m](url, soAdmin, async (req, res) => {
     try { res.json(await f(req) || { ok: true }); } catch (e) { res.status(400).json({ erro: e.message }); }
   });
   rota('get', '/api/admin/lote', situacao);
   rota('post', '/api/admin/lote/iniciar', req => iniciar(req.body || {}));
+  rota('post', '/api/admin/massa/enviar', req => { if (!Array.isArray(req.body?.ids)) throw new Error('Nada selecionado.'); return enviar(req.body.ids); });
+  rota('post', '/api/admin/massa/excluir', req => excluir(req.body?.ids));
   rota('post', '/api/admin/lote/:acao', req => controlar(req.params.acao));
-  return { situacao, controlar, iniciar };
+  return { situacao, controlar, iniciar, enviar };
 };

@@ -68,6 +68,13 @@ function cartao(c) {
   const d = el('div', 'item');
   d.append(capaDe(c), el('b', '', c.titulo), el('small', '', [c.categoria || '⚠️ sem categoria', c.capitulos && c.capitulos.length + ' capítulos'].filter(Boolean).join(' • ')), botoesDe(c));
   d.onclick = () => abrirFicha(c);
+  if (marcados && c.status !== 'Publicado') {
+    const caixa = el('b', '', marcados.has(c.id) ? '✅ Selecionado' : '⬜ Tocar para selecionar');
+    caixa.style.cssText = 'display:block;padding:10px 0';
+    d.querySelector('.botoes').replaceWith(caixa);
+    if (marcados.has(c.id)) d.style.outline = '3px solid #2ecc71';
+    d.onclick = () => { marcados.has(c.id) ? marcados.delete(c.id) : marcados.add(c.id); mostrar(); };
+  }
   return d;
 }
 function abrirFicha(c) {
@@ -108,13 +115,15 @@ let relogio, antes = '';
 async function painelLote() {
   clearTimeout(relogio);
   const s = await api('/api/admin/lote');
-  if (!s) return;
+  // Uma falha de conexão não pode congelar o painel: tenta de novo
+  if (!s) { relogio = setTimeout(painelLote, 15000); return; }
   const ativo = s.estado !== 'parado';
   $('andamento').textContent = s.abrindo ? '🤖 Abrindo o link...' : s.total || s.erro ?
     `Lote ${s.estado}: ${s.total} no total • ${s.entraram} entraram • ${s.completados} completados • ${s.repetidos} repetidos • ${s.faltam} faltam • ${s.erros} com erro` : '';
   painel.replaceChildren();
   const linha = t => t && painel.append(el('p', '', t));
   linha(s.erro);
+  linha(s.atual && `Agora: ${s.atual} (há ${s.minutos} min)`);
   linha(Object.entries(s.tipos).map(([k, n]) => `${k}: ${n}`).join(' • '));
   s.porQue.forEach(linha);
   if (s.bancoMB !== null) linha(`Banco: ${s.bancoMB} MB${s.bancoMB > 400 ? ' ⚠️ perto do limite de 512 MB do plano grátis do Atlas' : ''}`);
@@ -133,6 +142,35 @@ $('puxarLote').onclick = () => {
   if (!link) return avisar('Cole o link da pasta.');
   importar(link, '');
 };
+// Selecionar vários / Enviar tudo
+let marcados = null, aguardando = [];
+const massa = el('div', 'botoes'); massa.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px';
+$('novos').before(massa);
+function barraMassa() {
+  massa.replaceChildren();
+  if (marcados) for (const id of [...marcados]) if (!aguardando.includes(id)) marcados.delete(id);
+  const botao = (t, classe, acao) => { const b = el('button', classe, t); b.type = 'button'; b.style.flex = '1 1 45%'; b.onclick = acao; massa.append(b); };
+  const agir = async (tipo, ids, pergunta) => {
+    if (!ids.length) return avisar('Nenhum card selecionado.');
+    if (!confirm(pergunta)) return;
+    avisar('Trabalhando...');
+    const r = await api('/api/admin/massa/' + tipo, 'POST', { ids });
+    if (r) { $('massa-aviso').textContent = r.aviso; marcados = null; }
+    mostrar();
+  };
+  if (!marcados) {
+    if (!aguardando.length) return;
+    botao('☑️ Selecionar vários', '', () => { marcados = new Set(); mostrar(); });
+    botao(`✈️ Enviar tudo (${aguardando.length})`, 'sim', () => agir('enviar', aguardando, `Enviar ${aguardando.length} cards para a biblioteca?`));
+  } else {
+    const n = marcados.size;
+    botao(`✈️ Enviar selecionados (${n})`, 'sim', () => agir('enviar', [...marcados], `Enviar ${n} cards para a biblioteca?`));
+    botao(`🗑️ Excluir selecionados (${n})`, 'nao', () => agir('excluir', [...marcados], `Mandar ${n} cards para a lixeira?`));
+    botao('Marcar todos', '', () => { marcados = new Set(aguardando); mostrar(); });
+    botao('Cancelar seleção', '', () => { marcados = null; mostrar(); });
+  }
+}
+const avisoMassa = el('p'); avisoMassa.id = 'massa-aviso'; massa.before(avisoMassa);
 async function mostrar() {
   const [conteudos, pedidos] = await Promise.all([api(CONTEUDOS), api('/api/pedidos')]);
   if (!conteudos || !pedidos) return;
@@ -140,6 +178,8 @@ async function mostrar() {
   if (!pedidos.length) $('pedidos').append(el('p', 'item', 'Nenhum pedido de acesso no momento.'));
   const novos = conteudos.filter(c => c.status !== 'Publicado'), prontos = conteudos.filter(c => c.status === 'Publicado');
   $('total').textContent = prontos.length;
+  aguardando = novos.map(c => c.id);
+  barraMassa();
   $('novos').replaceChildren(...(novos.length ? novos.map(cartao) : [el('p', '', 'Nada aguardando.')]));
   $('lista').replaceChildren(...prontos.map(cartao));
   // Cada pedido: {email, status}. O cadastro (servidor) é que vai criar esses pedidos.
