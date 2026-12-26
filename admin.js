@@ -264,3 +264,18 @@ const quadro = el('p', '', 'Contando...');
 massa.before(quadro);
 function contagem() { fetch('/api/contagem').then(r => r.json()).then(d => quadro.textContent = `📊 ${d.status.join(' • ')} • lixeira: ${d.lixeira}`).catch(() => quadro.textContent = '📊 Não consegui contar agora.'); }
 contagem();
+
+// Peneira: tira os sujos da vitrine e mostra quantos estão lá
+const limpar = el('button', '', '🧹 Tirar sem capa e nome estranho da vitrine');
+limpar.type = 'button'; limpar.style.cssText = 'display:block;width:100%;margin:0 0 10px';
+const peneira = el('p', '', '');
+function verPeneira() { fetch('/api/peneira').then(r => r.json()).then(d => peneira.textContent = d.total ? `🌾 Na peneira: ${d.total} (${d.resumo})` : '').catch(() => {}); }
+limpar.onclick = async () => {
+  if (!confirm('Guardar na peneira os cards sem capa, com nome estranho ou sem categoria? Nada é apagado.')) return;
+  limpar.disabled = true; avisar('Separando...');
+  const r = await api('/api/admin/limpar-vitrine', 'POST', {});
+  if (r) avisar(r.aviso);
+  limpar.disabled = false; await mostrar(); contagem(); verPeneira();
+};
+massa.before(limpar, peneira);
+verPeneira();

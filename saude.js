@@ -193,6 +193,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   async function passo() {
     if (!(await cfg.findOne({ _id: 'robo' }))?.ligado) { agora = 'Parado'; return 5000; }
     const lista = await cont.find({}, { projection: { capaDados: 0, textoColado: 0, descricao: 0, robo: 0 } }).toArray(), vistos = new Map((await fila.find({}).toArray()).map(x => [x._id, x]));
+    lista.sort((a, b) => (b.status !== 'Publicado') - (a.status !== 'Publicado'));
     const livre = c => !(vistos.get(String(c._id))?.adiar > Date.now());
     let c = lista.find(c => !vistos.has(String(c._id)));
     if (!c) {

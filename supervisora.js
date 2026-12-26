@@ -46,6 +46,7 @@ Responda SOMENTE JSON: {"resposta":"...","ordens":[{"tipo":"...","motivo":"frase
     const registro = (await log.find({}, { projection: { 'desfazer.docs.capaDados': 0, 'desfazer.antes.capaDados': 0 } }).toArray()).sort((a, b) => b.quando - a.quando).slice(0, 20);
     return {
       ...(await situacao()),
+      peneira: await db.collection('conteudos').countDocuments({ peneira: true, status: { $ne: 'Publicado' } }), // cards guardados até ficarem com capa, nome limpo e categoria
       usuarios: await (async () => {
         const u = await db.collection('usuarios').find({}, { projection: { hash: 0, foto: 0 } }).toArray(), sem = t => String(t || '').replace(MAIL, '[e-mail]');
         return { total: u.length, online: u.filter(x => Date.now() - (x.ultimoAcesso || 0) < 3e5).length, lista: u.sort((a, b) => (b.criado || 0) - (a.criado || 0)).slice(0, 30).map(x => ({ cod: x.cod, nome: sem(x.nome), entrou: x.criado && new Date(x.criado).toISOString().slice(0, 10), minutosLidos: Math.round((x.tempoTotal || 0) / 60) })),
