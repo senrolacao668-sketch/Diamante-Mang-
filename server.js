@@ -10,7 +10,7 @@ app.use(express.json({ limit: '2mb' }));
 const robo = require('./robo');
 const narracao = require('./narracao');
 const { Readable } = require('stream'), { pipeline } = require('stream/promises');
-let conteudos, usuarios, bloqueados;
+let conteudos, usuarios, bloqueados, lixeira;
 const hora = { de: 0, n: 0 };
 
 // Sessão: cookie assinado, válido por 7 dias
@@ -146,7 +146,13 @@ app.put('/api/admin/conteudos/:id', soAdmin, async (req, res) => {
 });
 app.delete('/api/admin/conteudos/:id', soAdmin, async (req, res) => {
   const _id = id(req);
-  if (_id) await conteudos.deleteOne({ _id });
+  // Nada apagado direto: vai para a lixeira por 3 dias
+  const c = _id && await conteudos.findOne({ _id });
+  if (c) {
+    await lixeira.deleteOne({ _id });
+    await lixeira.insertOne({ _id, doc: c, titulo: c.titulo, manual: true, apagadoEm: new Date() });
+    await conteudos.deleteOne({ _id });
+  }
   res.json({ ok: true });
 });
 app.get('/api/capa/:id', soLiberado, async (req, res) => {
@@ -335,13 +341,12 @@ app.post('/api/admin/puxar', soAdmin, async (req, res) => {
 
 new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
-  conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios');
+  conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios'); lixeira = db.collection('lixeira');
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
   bloqueados = db.collection('bloqueados');
   require('./capas')(app, db, { soAdmin }); // compressor de capas
   require('./usuarios')(app, db, { soAdmin, soLiberado, ehAdmin, sessao }); // usuários, perfil e sugestões
-  require('./leve')(app, db, { soAdmin, soLiberado, saida }); // biblioteca em partes e Enviar 50
   app.listen(PORT, () => console.log('Diamante Mangá na porta ' + PORT));
 }).catch(e => { console.error('Erro no MongoDB:', e.message); process.exit(1); });
