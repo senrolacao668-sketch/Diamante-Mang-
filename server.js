@@ -345,6 +345,7 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
+  require('./leve')(app, db, { soAdmin, soLiberado, saida }); // biblioteca em partes e Enviar 50
   bloqueados = db.collection('bloqueados');
   require('./capas')(app, db, { soAdmin }); // compressor de capas
   require('./usuarios')(app, db, { soAdmin, soLiberado, ehAdmin, sessao }); // usuários, perfil e sugestões
