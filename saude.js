@@ -39,6 +39,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
       } catch (e) {
         erroGemini = `Gemini ${n + 1}: ${e.message}`; console.error(erroGemini);
         if (/código (429|500|503)/.test(e.message)) { ocupada++; await uso.updateOne({ _id }, { $inc: { n: -1 } }); }
+        if (/código 400/.test(e.message)) { await uso.updateOne({ _id }, { $inc: { n: -1 } }); throw new Error('arquivo vazio ou corrompido neste card, pulando ele'); }
       }
     }
     throw Object.assign(new Error(ocupada ? 'Gemini ocupada no Google (não é sua cota). Tento mais tarde.' : erroGemini || 'Gemini sem chave ou sem cota hoje.'),
@@ -304,7 +305,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   }
   rota('get', '/api/saude/pulso', async () => ({
     ligado: !!(await cfg.findOne({ _id: 'robo' }))?.ligado, agora, erroGemini, teto: Number(GEMINI_TETO_DIA),
-    total: await cont.countDocuments({}), varridos: await fila.countDocuments({ _id: { $not: /^grupo:/ } }),
+    total: await cont.countDocuments({}), varridos: Math.min(await cont.countDocuments({}), await fila.countDocuments({ _id: { $not: /^grupo:/ } })),
     gasto: await Promise.all(chaves.map(async (k, i) => k ? (await uso.findOne({ _id: hoje() + ':' + (i + 1) }))?.n || 0 : null)),
   }));
   rota('get', '/api/saude', async () => {
