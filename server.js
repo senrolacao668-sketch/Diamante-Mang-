@@ -343,6 +343,7 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
   conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios'); lixeira = db.collection('lixeira');
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
+  require('./leitura')(app, db, { soAdmin, alvo, baixar }); // leitura para narração
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
   require('./leve')(app, db, { soAdmin, soLiberado, saida }); // biblioteca em partes e Enviar 50

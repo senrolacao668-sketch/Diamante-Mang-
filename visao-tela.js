@@ -94,6 +94,10 @@
       texto.textContent = 'Lendo os balões... pode levar um pouco.';
       try {
         const p = await doc.getPage(n), v1 = p.getViewport({ scale: 1 });
+        // Muito texto selecionável = página de livro: não precisa de visão
+        const corrido = (await p.getTextContent()).items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('')
+          .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').trim();
+        const temTexto = (corrido.match(/\p{L}/gu) || []).length >= 300;
         const vp = p.getViewport({ scale: Math.min(1100 / v1.width, 1800 / v1.height) });
         const tela = document.createElement('canvas');
         tela.width = vp.width; tela.height = vp.height;
@@ -103,11 +107,15 @@
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
         passo?.('Preparando os narradores…');
-        const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
-        const d = await r.json();
+        let d;
+        if (temTexto) d = { baloes: fatiar(corrido).map(t => ({ quem: 'narrador', tipo: 'texto do livro', texto: t })) };
+        else {
+          const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
+          d = await r.json();
+          if (!r.ok) throw new Error(d.erro);
+        }
         if (meu !== pedido || !area.isConnected) return;
-        if (!r.ok) throw new Error(d.erro);
         if (!d.baloes.length) pronto();
         if (!d.baloes.length) return texto.textContent = 'Nenhum balão nesta página. Toque em Pág. ▶.';
         const falas = [];

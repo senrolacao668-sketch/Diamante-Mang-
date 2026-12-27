@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Leitura para narração</title>
+<style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px}button,a,input{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:10px 14px;margin:3px;font:inherit;text-decoration:none}input{width:90%}#l button{display:block;width:100%;border-radius:14px;text-align:left}.c{border:1px solid #2f7bff;border-radius:14px;padding:10px;margin:8px 0}small{color:#9db6ff;display:block}</style></head><body>
+<a href="/saude">⬅ Saúde</a><h2>📖 Leitura para narração — prova</h2>
+<input id="q" placeholder="Nome do gibi"><button id="b">Buscar</button><div id="l"></div><p id="s"></p><button id="p">⏹ Parar</button><div id="r"></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
+const api=async(u,b)=>{const r=await fetch(u,b&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw Error(j.erro);return j};
+const botao=(t,f)=>{const b=el('button',t);b.onclick=()=>f().catch(e=>$('s').textContent=e.message);return b};
+async function comecar(c,x){const q=x?'?'+new URLSearchParams({item:x.item,s:x.s}):'',nome=x?c.titulo+' — '+x.nome:c.titulo;
+if(!confirm('Ler agora: '+nome+'?'))return;await api('/api/leitura/'+c.id+q,{nome});$('l').replaceChildren();ver()}
+async function escolher(c){const d=await api('/api/leitor/'+c.id);if(d.tipo!=='pasta')return comecar(c);
+$('l').replaceChildren(el('p','Escolha um volume:'),...d.itens.map(x=>botao(x.nome,()=>comecar(c,x))))}
+$('b').onclick=async()=>{try{const d=await api('/api/admin/publicados?q='+encodeURIComponent($('q').value.trim()));$('l').replaceChildren(...d.itens.map(c=>botao(c.titulo+' ('+(c.categoria||'sem categoria')+')',()=>escolher(c))))}catch(e){$('s').textContent=e.message}};
+$('p').onclick=()=>api('/api/leitura-parar',{}).then(()=>$('s').textContent='Parando depois desta página...');
+let marca='';
+async function ver(){const d=await api('/api/leitura');if(!d.titulo)return;
+$('s').textContent=`${d.titulo}: ${d.estado} • ${d.feitas||0} de ${d.total||0} páginas`+(d.ativo||d.estado==='pronto'?'':' (se o site reiniciou, toque de novo no gibi)')+((d.erros||[]).length?' • ⚠️ '+d.erros.join(' | '):'');
+const m=JSON.stringify(d.paginas);if(m===marca)return;marca=m;
+$('r').replaceChildren(...d.paginas.map(p=>{const c=el('div','','c');c.append(el('b','Página '+p.n));p.baloes.forEach(b=>c.append(el('small',b.quem+' · '+b.tipo),el('div',b.texto)));if(!p.baloes.length)c.append(el('div','(sem balões)'));return c}))}
+ver().catch(()=>{});setInterval(()=>ver().catch(()=>{}),6000);
+</script></body></html>
