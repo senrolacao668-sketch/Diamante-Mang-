@@ -263,7 +263,7 @@ module.exports = (app, db, { soAdmin, drive, baixar, robo }) => {
   async function capasPendentes() {
     if (buscandoCapa) return; buscandoCapa = true;
     try {
-      const sem = await cont.find({ peneira: true, status: { $ne: 'Publicado' }, temCapa: { $ne: true }, capaUrl: { $in: [null, ''] } }, { projection: { titulo: 1, link: 1, 'capitulos.id': 1 } }).limit(500).toArray();
+      const sem = await cont.find({ peneira: true, temCapa: { $ne: true }, capaUrl: { $in: [null, ''] } }, { projection: { titulo: 1, link: 1, 'capitulos.id': 1 } }).limit(500).toArray();
       if (!sem.length) return;
       const feitas = new Map((await tentCapa.find({ _id: { $in: sem.map(c => String(c._id)) } }).toArray()).map(x => [x._id, x]));
       const agoraMs = Date.now();
