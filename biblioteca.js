@@ -264,9 +264,15 @@ async function ouvirPdf(area, url, chave) {
       const p = await doc.getPage(n), c = await p.getTextContent();
       p.cleanup();
       if (meu !== pedido || !area.isConnected) return;
-      const corrido = c.items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('')
+      let corrido = c.items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('')
         .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').trim();
       try { localStorage.setItem(chave + '-pag', n); } catch {}
+      // Página que é imagem: usa o texto que a leitura em lote já guardou
+      if (!/\p{L}{2}/u.test(corrido)) {
+        const d = await fetch(url.replace('/api/pdf/', '/api/leitura-pagina/') + (url.includes('?') ? '&' : '?') + 'pagina=' + n).then(r => r.json()).catch(() => null);
+        if (meu !== pedido || !area.isConnected) return;
+        corrido = (d?.baloes || []).map(b => b.texto).join(' ');
+      }
       if (!/\p{L}{2}/u.test(corrido)) {
         texto.textContent = 'Esta página não tem texto (é imagem).';
         if (vazias < 5) return ir(n + sentido, sentido, vazias + 1, inicio);
