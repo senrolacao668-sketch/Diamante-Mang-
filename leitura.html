@@ -1,7 +1,8 @@
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Leitura para narração</title>
-<style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px}button,a,input{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:10px 14px;margin:3px;font:inherit;text-decoration:none}input{width:90%}#l button{display:block;width:100%;border-radius:14px;text-align:left}.c{border:1px solid #2f7bff;border-radius:14px;padding:10px;margin:8px 0}small{color:#9db6ff;display:block}</style></head><body>
+<style>body{margin:0;background:#060a2a;color:#fff;font:15px system-ui;padding:12px}button,a,input{border:1px solid #2f7bff;background:#0d1650;color:#fff;border-radius:999px;padding:10px 14px;margin:3px;font:inherit;text-decoration:none}.cats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.cats button{margin:0;padding:12px 2px;border:3px solid #1f6fff;border-radius:18px;font-weight:600;min-height:92px}.cats i{display:block;font-style:normal;font-size:34px}.cats .on{border-color:#ffc21f;background:#3a2400}
+.grade{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.grade button{margin:0;padding:4px;border-radius:14px;font-size:12px}.grade img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px}.vol{display:block;width:100%;border-radius:14px;text-align:left}.c{border:1px solid #2f7bff;border-radius:14px;padding:10px;margin:8px 0}small{color:#9db6ff;display:block}</style></head><body>
 <a href="/saude">⬅ Saúde</a><h2>📖 Leitura para narração — prova</h2>
-<input id="q" placeholder="Nome do gibi"><button id="b">Buscar</button><div id="l"></div><p id="s"></p><button id="p">⏹ Parar</button><div id="r"></div>
+<div class="cats" id="cats"></div><p id="s"></p><button id="p">⏹ Parar</button><div id="l"></div><div id="r"></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
 const api=async(u,b)=>{const r=await fetch(u,b&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw Error(j.erro);return j};
@@ -9,8 +10,13 @@ const botao=(t,f)=>{const b=el('button',t);b.onclick=()=>f().catch(e=>$('s').tex
 async function comecar(c,x){const q=x?'?'+new URLSearchParams({item:x.item,s:x.s}):'',nome=x?c.titulo+' — '+x.nome:c.titulo;
 if(!confirm('Ler agora: '+nome+'?'))return;await api('/api/leitura/'+c.id+q,{nome});$('l').replaceChildren();ver()}
 async function escolher(c){const d=await api('/api/leitor/'+c.id);if(d.tipo!=='pasta')return comecar(c);
-$('l').replaceChildren(el('p','Escolha um volume:'),...d.itens.map(x=>botao(x.nome,()=>comecar(c,x))))}
-$('b').onclick=async()=>{try{const d=await api('/api/admin/publicados?q='+encodeURIComponent($('q').value.trim()));$('l').replaceChildren(...d.itens.map(c=>botao(c.titulo+' ('+(c.categoria||'sem categoria')+')',()=>escolher(c))))}catch(e){$('s').textContent=e.message}};
+$('l').replaceChildren(el('p',c.titulo+' — escolha o volume:'),...d.itens.map(x=>{const b=botao(x.nome,()=>comecar(c,x));b.className='vol';return b}));$('l').scrollIntoView()}
+let vez=0;
+async function listar(cat,pag,grade){const minha=++vez,d=await api(`/api/catalogo?cat=${encodeURIComponent(cat)}&pag=${pag}`);if(minha!==vez)return;
+if(!grade){grade=el('div','','grade');$('l').replaceChildren(el('p',`${cat}: ${d.total}`),grade)}
+for(const c of d.itens){const b=botao('',()=>escolher(c)),i=el('img');i.loading='lazy';i.src=c.capa||'/img/diamante.jpg';b.append(i,el('span',c.titulo));grade.append(b)}
+if(grade.children.length<d.total){const mais=botao(`Mostrar mais (${grade.children.length} de ${d.total})`,async()=>{mais.remove();await listar(cat,pag+1,grade)});$('l').append(mais)}}
+for(const[nome,icone]of[['Mangá Anime','📖'],['Filmes','🎬'],['Séries','📺'],['Livros','📚'],['HQs','💥'],['Animes','🎮']]){const b=botao('',async()=>{document.querySelectorAll('.cats button').forEach(x=>x.classList.toggle('on',x===b));$('l').replaceChildren(el('p','Carregando...'));await listar(nome,0)});b.append(el('i',icone),el('span',nome));$('cats').append(b)}
 $('p').onclick=()=>api('/api/leitura-parar',{}).then(()=>$('s').textContent='Parando depois desta página...');
 let marca='';
 async function ver(){const d=await api('/api/leitura');if(!d.titulo)return;
