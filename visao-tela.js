@@ -19,10 +19,15 @@
   // Troca a voz para o grupo escolhido (Brasil ou Portugal), sem reler a página
   const GRUPOS = { br: { m: ['pt-BR-AntonioNeural', 'en-US-AndrewMultilingualNeural'], f: ['pt-BR-FranciscaNeural', 'pt-BR-ThalitaMultilingualNeural', 'en-US-AvaMultilingualNeural'] },
     pt: { m: ['pt-PT-DuarteNeural'], f: ['pt-PT-RaquelNeural'] } };
-  function vozDoGrupo(voz, quem) {
+  // Só vozes do grupo marcado. Personagem: voz de homem ou mulher, sempre a mesma para o mesmo nome
+  function vozDoBalao(b) {
     const g = GRUPOS[localStorage.getItem('dm-vozes') === 'pt' ? 'pt' : 'br'];
-    const lista = /Antonio|Duarte|Andrew/.test(voz) ? g.m : g.f;
-    return lista[[...String(quem)].reduce((s, c) => s + c.charCodeAt(0), 0) % lista.length];
+    const escolhida = Narracao.vozAtual();
+    const narrador = [...g.m, ...g.f].includes(escolhida) ? escolhida : g[/Antonio|Duarte|Andrew/.test(escolhida) ? 'm' : 'f'][0];
+    const lista = g[b.genero];
+    if (!lista || /narra|som/i.test(b.tipo)) return narrador;
+    if (b.quem === 'desconhecido') return lista[0];
+    return lista[[...String(b.quem)].reduce((s, c) => s + c.charCodeAt(0), 0) % lista.length];
   }
 
   // Botão "Ouvir" da ficha: entra direto na narração dos balões
@@ -94,10 +99,6 @@
       texto.textContent = 'Lendo os balões... pode levar um pouco.';
       try {
         const p = await doc.getPage(n), v1 = p.getViewport({ scale: 1 });
-        // Muito texto selecionável = página de livro: não precisa de visão
-        const corrido = (await p.getTextContent()).items.map(x => (x.str || '') + (x.hasEOL ? '\n' : '')).join('')
-          .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').trim();
-        const temTexto = (corrido.match(/\p{L}/gu) || []).length >= 300;
         const vp = p.getViewport({ scale: Math.min(1100 / v1.width, 1800 / v1.height) });
         const tela = document.createElement('canvas');
         tela.width = vp.width; tela.height = vp.height;
@@ -107,22 +108,18 @@
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
         passo?.('Preparando os narradores…');
-        let d;
-        if (temTexto) d = { baloes: fatiar(corrido).map(t => ({ quem: 'narrador', tipo: 'texto do livro', texto: t })) };
-        else {
-          const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
-          d = await r.json();
-          if (!r.ok) throw new Error(d.erro);
-        }
+        const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
+        const d = await r.json();
         if (meu !== pedido || !area.isConnected) return;
+        if (!r.ok) throw new Error(d.erro);
         if (!d.baloes.length) pronto();
         if (!d.baloes.length) return texto.textContent = 'Nenhum balão nesta página. Toque em Pág. ▶.';
         const falas = [];
         texto.replaceChildren(...d.baloes.map((b, k) => {
           const bloco = el('div'), quem = el('small', '', `${k + 1}. ${b.quem} · ${b.tipo}`), fala = el('span', '', b.texto);
           bloco.style.marginBottom = '10px'; quem.style.cssText = 'display:block;color:#6b4bb8;font-weight:700';
-          if (b.voz) fala.dataset.voz = vozDoGrupo(b.voz, b.quem);
+          fala.dataset.voz = vozDoBalao(b);
           fala.onclick = () => Narracao.ir(k);
           falas.push(fala); bloco.append(quem, fala);
           return bloco;
