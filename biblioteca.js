@@ -532,8 +532,9 @@ async function carregar(continuar) {
     conteudos = continuar ? [...conteudos, ...d.itens] : d.itens;
     totalCat = d.total; mostrar();
     if (conteudos.length < totalCat) {
-      const b = el('button', 'vazio', `Mostrar mais (${conteudos.length} de ${totalCat})`);
-      b.onclick = () => carregar(true); $('lista').append(b);
+      const b = el('p', 'vazio', `Carregando (${conteudos.length} de ${totalCat})...`);
+      $('lista').append(b);
+      setTimeout(() => carregar(true), 300);
     }
   } catch {
     const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque para tentar de novo.');
