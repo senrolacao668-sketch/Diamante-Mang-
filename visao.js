@@ -42,7 +42,7 @@ module.exports = (app, db, { soLiberado, ehAdmin, alvo }) => {
     const _id = `${arquivo}:${pagina}:${direcao}:v1:${CASA_MODELO}`;
     const guardado = await cache.findOne({ _id }), refaz = deNovo && ehAdmin(req);
     // Posição dos balões: só o administrador pede. Página que já tem posição não perde ao reler.
-    const posicao = ehAdmin(req) && (req.body?.posicao === true || !!guardado?.posicao);
+    const posicao = ehAdmin(req) && (req.body?.posicao === true || !!guardado?.posicao || (!guardado && req.body?.posicaoSeNova === true));
     if (guardado && !refaz && !(posicao && !guardado.posicao)) return res.json({ baloes: guardado.baloes });
     try {
       const vaga = _id + (posicao ? ':pos' : '');
