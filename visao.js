@@ -8,9 +8,12 @@ module.exports = (app, db, { soLiberado, ehAdmin, alvo }) => {
   app.get('/visao-tela.js', (req, res) => res.sendFile('visao-tela.js', { root: __dirname }));
   app.get('/api/visao', soLiberado, (req, res) => res.json({ pode: pode(req), admin: ehAdmin(req) }));
 
-  async function pedir(imagem, direcao) {
+  const caixaBoa = c => Array.isArray(c) && c.length === 4 && c.every(v => Number.isFinite(v) && v >= 0 && v <= 1000) && c[0] < c[2] && c[1] < c[3];
+
+  async function pedir(imagem, direcao, posicao) {
     const ordem = direcao === 'rtl' ? 'mangá: da DIREITA para a ESQUERDA, de cima para baixo' : 'gibi ocidental: da ESQUERDA para a DIREITA, de cima para baixo';
-    const pedido = `Leia esta página de quadrinhos. Ordem de leitura: ${ordem}. Responda SOMENTE com JSON: {"baloes":[{"quem":"nome ou desconhecido","genero":"m|f|?","tipo":"fala|narração|pensamento|som","texto":"..."}]}. Copie o texto como está escrito, em português (junte palavras cortadas por hífen). Não invente nada. Em "genero", diga "m" (homem) ou "f" (mulher) para quem fala, olhando o rabinho do balão e o desenho, mesmo sem saber o nome; use "?" só se não der para ver e na narração e nos sons. Se não houver texto, responda {"baloes":[]}.`;
+    const pedido = `Leia esta página de quadrinhos. Ordem de leitura: ${ordem}. Responda SOMENTE com JSON: {"baloes":[{"quem":"nome ou desconhecido","genero":"m|f|?","tipo":"fala|narração|pensamento|som","texto":"..."}]}. Copie o texto como está escrito, em português (junte palavras cortadas por hífen). Não invente nada. Em "genero", diga "m" (homem) ou "f" (mulher) para quem fala, olhando o rabinho do balão e o desenho, mesmo sem saber o nome; use "?" só se não der para ver e na narração e nos sons. Se não houver texto, responda {"baloes":[]}.`
+      + (posicao ? ' Em cada item inclua também "caixa": [ymin,xmin,ymax,xmax], o retângulo do balão ou caixa de texto, em números inteiros de 0 a 1000 relativos à altura e à largura da imagem.' : '');
     const r = await fetch(base + '/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(90000),
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + CASA_KEY },
@@ -25,7 +28,7 @@ module.exports = (app, db, { soLiberado, ehAdmin, alvo }) => {
       const t = (await r.json()).choices[0].message.content;
       const lista = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)).baloes;
       if (!Array.isArray(lista) || lista.some(b => typeof b?.texto !== 'string')) throw 0;
-      return lista.slice(0, 80).map(b => ({ quem: String(b.quem || 'desconhecido').slice(0, 60), genero: /^[mf]$/.test(b.genero) ? b.genero : '', tipo: String(b.tipo || 'fala').slice(0, 20), texto: b.texto.trim().slice(0, 900) })).filter(b => b.texto);
+      return lista.slice(0, 80).map(b => ({ quem: String(b.quem || 'desconhecido').slice(0, 60), genero: /^[mf]$/.test(b.genero) ? b.genero : '', tipo: String(b.tipo || 'fala').slice(0, 20), texto: b.texto.trim().slice(0, 900), ...(posicao && caixaBoa(b.caixa) ? { caixa: b.caixa.map(Math.round) } : {}) })).filter(b => b.texto);
     } catch { throw falha(502, 'A Casa respondeu fora do formato. Toque em tentar de novo.'); }
   }
 
@@ -37,21 +40,26 @@ module.exports = (app, db, { soLiberado, ehAdmin, alvo }) => {
     if (!arquivo || !Number.isInteger(pagina) || pagina < 1 || !/^data:image\/jpeg;base64,[\w+/=]+$/.test(imagem) || imagem.length > 1900000)
       return res.status(400).json({ erro: 'Página inválida.' });
     const _id = `${arquivo}:${pagina}:${direcao}:v1:${CASA_MODELO}`;
-    const salvo = !(deNovo && ehAdmin(req)) && await cache.findOne({ _id });
-    if (salvo) return res.json({ baloes: salvo.baloes });
+    const guardado = await cache.findOne({ _id }), refaz = deNovo && ehAdmin(req);
+    // Posição dos balões: só o administrador pede. Página que já tem posição não perde ao reler.
+    const posicao = ehAdmin(req) && (req.body?.posicao === true || !!guardado?.posicao);
+    if (guardado && !refaz && !(posicao && !guardado.posicao)) return res.json({ baloes: guardado.baloes });
     try {
-      let p = andando.get(_id);
+      const vaga = _id + (posicao ? ':pos' : '');
+      let p = andando.get(vaga);
       if (!p) {
         if (andando.size >= 2) throw falha(429, 'Já há páginas sendo lidas. Tente em instantes.');
         p = (async () => {
           const dia = new Date(Date.now() - 108e5).toISOString().slice(0, 10); // dia no horário de Brasília
           await uso.updateOne({ _id: dia }, { $inc: { n: 1 } }, { upsert: true });
           if ((await uso.findOne({ _id: dia })).n > Number(VISAO_TETO_DIA)) throw falha(429, 'Teto de páginas de hoje atingido. Volte amanhã.');
-          const baloes = await pedir(imagem, direcao);
-          await cache.updateOne({ _id }, { $set: { baloes, v: 2 } }, { upsert: true });
+          const baloes = await pedir(imagem, direcao, posicao);
+          // Resposta vazia não apaga uma leitura que já tinha texto
+          if (posicao && !baloes.length && guardado?.baloes?.length) throw falha(502, 'A releitura veio vazia. O texto guardado foi mantido.');
+          await cache.updateOne({ _id }, { $set: { baloes, v: 2, posicao } }, { upsert: true });
           return baloes;
-        })().finally(() => andando.delete(_id));
-        andando.set(_id, p);
+        })().finally(() => andando.delete(vaga));
+        andando.set(vaga, p);
       }
       res.json({ baloes: await p });
     } catch (e) { res.status(e.status || 502).json({ erro: e.status ? e.message : 'A Casa demorou ou não respondeu. Tente de novo.' }); }

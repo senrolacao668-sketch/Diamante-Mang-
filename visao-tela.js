@@ -67,7 +67,7 @@
     // Texto transparente por cima: o desenho continua aparecendo atrás
     texto.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:40%;overflow:auto;background:rgba(253,248,236,.45);color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff;padding:12px;font-size:17px;font-weight:600;line-height:1.5';
     palco.append(folha, texto);
-    let pagina = Math.min(Number(localStorage.getItem(chave + '-pag')) || 1, doc.numPages), pedido = 0, deNovo = false;
+    let pagina = Math.min(Number(localStorage.getItem(chave + '-pag')) || 1, doc.numPages), pedido = 0, deNovo = false, verPosicao = false;
     const play = botaoLeitor('▶', () => Narracao.alternar());
     const vel = el('select');
     [['Lenta', -20], ['Normal', 0], ['Rápida', 25]].forEach(([n, v]) => vel.add(new Option(n, v, v === 0, v === 0)));
@@ -82,8 +82,35 @@
     paginas.style.cssText += ';flex-wrap:nowrap;gap:4px';
     paginas.querySelectorAll('button').forEach(b => b.style.cssText += ';padding:8px 10px;font-size:13px;min-height:0;min-width:0;white-space:nowrap');
     barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
+    if (admin) {
+      const b = botaoLeitor('⬚ Posições', () => {
+        verPosicao = !verPosicao;
+        b.textContent = verPosicao ? '✖ Fechar posições' : '⬚ Posições';
+        texto.style.display = verPosicao ? 'none' : '';
+        ir(pagina);
+      });
+      barra.append(b);
+    }
     area.style.cssText += ';display:flex;flex-direction:column';
     area.replaceChildren(palco, paginas, barra);
+
+    // Prova: desenha um retângulo numerado em cima de cada balão
+    function desenhar(tela, baloes) {
+      const molde = el('div');
+      molde.style.cssText = 'position:relative';
+      molde.append(tela);
+      let achados = 0;
+      baloes.forEach((b, k) => {
+        if (!b.caixa) return;
+        achados++;
+        const [y1, x1, y2, x2] = b.caixa, q = el('div'), n = el('b', '', String(k + 1));
+        q.style.cssText = `position:absolute;box-sizing:border-box;border:2px solid #ff1744;left:${x1 / 10}%;top:${y1 / 10}%;width:${(x2 - x1) / 10}%;height:${(y2 - y1) / 10}%`;
+        n.style.cssText = 'position:absolute;left:0;top:0;background:#ff1744;color:#fff;font-size:12px;padding:0 4px';
+        q.append(n); molde.append(q);
+      });
+      folha.replaceChildren(molde);
+      numero.textContent = `${pagina}/${doc.numPages} (${achados} de ${baloes.length})`;
+    }
     // Na primeira página, a tela de carregamento cobre o leitor até os balões chegarem
     const capa = el('div');
     capa.style.cssText = 'position:absolute;inset:0;z-index:2';
@@ -109,10 +136,12 @@
         folha.replaceChildren(tela); folha.scrollTop = 0;
         passo?.('Preparando os narradores…');
         const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
+          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, posicao: verPosicao, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
         const d = await r.json();
         if (meu !== pedido || !area.isConnected) return;
         if (!r.ok) throw new Error(d.erro);
+        // Vendo posições não toca a voz nem vira a página sozinho (não gasta leitura sem querer)
+        if (verPosicao) { pronto(); return desenhar(tela, d.baloes); }
         if (!d.baloes.length) pronto();
         if (!d.baloes.length) return texto.textContent = 'Nenhum balão nesta página. Toque em Pág. ▶.';
         const falas = [];
