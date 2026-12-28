@@ -37,4 +37,35 @@ $('s').style.whiteSpace='pre-line';$('s').textContent=linhas.join('\n');
 const m=JSON.stringify(d.paginas);if(m===marca)return;marca=m;
 $('r').replaceChildren(...d.paginas.map(p=>{const c=el('div','','c');c.append(el('b','Página '+p.n));p.baloes.forEach(b=>c.append(el('small',b.quem+' · '+b.tipo+({m:' · homem',f:' · mulher'}[b.genero]||'')),el('div',b.texto)));if(!p.baloes.length)c.append(el('div','(sem balões)'));return c}))}
 ver().catch(()=>{});setInterval(()=>ver().catch(()=>{}),6000);
-</script></body></html>
+</script><button id="vg" style="width:100%">📋 Ver o que está guardado</button><div id="g"></div>
+<script>
+// Só mostra: nada é apagado por aqui
+document.getElementById('vg').onclick = async () => {
+  const caixa = document.getElementById('g'), botao = document.getElementById('vg');
+  if (caixa.childElementCount) return caixa.replaceChildren();
+  const linha = (pai, t, tag = 'div') => { const e = document.createElement(tag); e.textContent = t; pai.append(e); return e; };
+  botao.disabled = true; botao.textContent = 'Conferindo...';
+  try {
+    const r = await fetch('/api/leitura-guardado'), d = await r.json();
+    if (!r.ok) throw new Error(d.erro || 'falhou');
+    const soma = d.itens.reduce((s, x) => s + x.paginas, 0), extra = d.itens.reduce((s, x) => s + x.registros - x.paginas, 0);
+    linha(caixa, `${d.itens.length} arquivos • ${soma} páginas guardadas`, 'h3');
+    linha(caixa, d.repetidos.length ? `⚠️ ${d.repetidos.length} caso(s) de repetido` : '✅ Nenhum arquivo repetido encontrado', 'h3');
+    if (extra) linha(caixa, `⚠️ ${extra} página(s) com dois registros (direção ou modelo diferente)`);
+    for (const g of d.repetidos) { const c = linha(caixa, ''); c.className = 'c'; c.style.borderColor = '#ffc21f'; linha(c, g.motivo); g.arquivos.forEach(a => linha(c, '• ' + a)); }
+    const series = new Map();
+    for (const x of d.itens) { const k = x.serie || '(sem pasta)'; if (!series.has(k)) series.set(k, []); series.get(k).push(x); }
+    for (const [nome, lista] of series) {
+      linha(caixa, `📁 ${nome}: ${lista.length} arquivo(s), ${lista.reduce((s, x) => s + x.paginas, 0)} páginas`, 'h4');
+      for (const x of lista) {
+        const c = linha(caixa, ''); c.className = 'c';
+        linha(c, x.nome);
+        linha(c, `${x.paginas} páginas guardadas${x.total ? ' de ' + x.total : ''}${x.estado === 'pronto' ? '' : ' • incompleto'}`, 'small');
+        linha(c, x.titulo, 'small');
+      }
+    }
+  } catch (e) { linha(caixa, 'Não consegui conferir: ' + e.message); }
+  botao.disabled = false; botao.textContent = '📋 Ver o que está guardado';
+};
+</script>
+</body></html>

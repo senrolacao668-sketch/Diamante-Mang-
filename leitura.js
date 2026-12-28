@@ -286,6 +286,45 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
     const guardado = { volumes: todos.filter(j => j.estado === 'pronto').length, paginas: todos.reduce((s, j) => s + (j.feitas || 0), 0) };
     return { rodando, parando: rodando && parar, lote: l, atual: agora?.titulo || '', job, paginas, guardado };
   }));
+  // ---------- Conferência: o que está guardado, arquivo por arquivo (só lê, não apaga nem gasta cota) ----------
+  app.get('/api/leitura-guardado', soAdmin, rota(async () => {
+    const drive = async (id, campos) => {
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?${new URLSearchParams({ fields: campos, supportsAllDrives: 'true', key: DRIVE_API_KEY })}`, { signal: AbortSignal.timeout(20000) }).catch(() => null);
+      return r?.ok ? r.json() : {};
+    };
+    const pastas = new Map();
+    const pasta = async id => { if (!id) return ''; if (!pastas.has(id)) pastas.set(id, drive(id, 'name')); return (await pastas.get(id)).name || ''; };
+    const todos = await jobs.find({}, { projection: { titulo: 1, estado: 1, feitas: 1, total: 1 } }).toArray(), itens = [];
+    for (let i = 0; i < todos.length; i += 5) itens.push(...await Promise.all(todos.slice(i, i + 5).map(async j => {
+      // todos os registros deste arquivo: _id começa com "arquivo:"
+      const regs = await visao.find({ _id: { $gte: j._id + ':', $lt: j._id + ';' } }, { projection: { 'baloes.texto': 1 } }).toArray();
+      const paginas = new Map();
+      for (const r of regs) paginas.set(Number(r._id.split(':')[1]), (r.baloes || []).map(b => b.texto).join(' '));
+      const f = await drive(j._id, 'name,md5Checksum,parents');
+      return { id: j._id, titulo: j.titulo || '', estado: j.estado, feitas: j.feitas || 0, total: j.total || 0, registros: regs.length, paginas: paginas.size,
+        nome: f.name || '(não consegui ver o nome no Drive)', serie: await pasta(f.parents?.[0]), md5: f.md5Checksum || '', textos: paginas };
+    })));
+    // Repetido: arquivo idêntico no Drive, ou quase o mesmo texto nas páginas
+    const palavras = t => new Set(t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').split(' ').filter(p => p.length > 2));
+    for (const x of itens) x.palavras = new Map([...x.textos].map(([n, t]) => [n, palavras(t)]).filter(([, p]) => p.size >= 5));
+    const mesmoTexto = (a, b) => {
+      const comuns = [...a.palavras.keys()].filter(n => b.palavras.has(n));
+      if (comuns.length < 3) return false;
+      const iguais = comuns.filter(n => { const p = a.palavras.get(n), q = b.palavras.get(n), j = [...p].filter(w => q.has(w)).length; return j / (p.size + q.size - j) > 0.6; }).length;
+      return iguais >= comuns.length * 0.7 && comuns.length >= Math.min(a.palavras.size, b.palavras.size) * 0.7;
+    };
+    const repetidos = [], vistos = new Set();
+    for (const [i, a] of itens.entries()) {
+      if (vistos.has(a.id)) continue;
+      const iguais = itens.slice(i + 1).filter(b => !vistos.has(b.id)).map(b => ({ b, motivo: a.md5 && a.md5 === b.md5 ? 'arquivo idêntico' : mesmoTexto(a, b) ? 'mesmo texto nas páginas' : '' })).filter(x => x.motivo);
+      if (!iguais.length) continue;
+      iguais.forEach(x => vistos.add(x.b.id));
+      const rotulo = x => `${x.serie ? x.serie + ' / ' : ''}${x.nome} (${x.paginas} páginas)`;
+      repetidos.push({ motivo: [...new Set(iguais.map(x => x.motivo))].join(' e '), arquivos: [rotulo(a), ...iguais.map(x => rotulo(x.b))] });
+    }
+    return { repetidos, itens: itens.map(({ textos, palavras, md5, ...x }) => x).sort((a, b) => a.serie.localeCompare(b.serie, 'pt', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt', { numeric: true })) };
+  }));
+
   // O Ouvir dos livros busca aqui o texto das páginas que são imagem
   app.get('/api/leitura-pagina/:id', soLiberado, rota(async req => {
     const arquivo = await alvo(req), n = Number(req.query.pagina);
