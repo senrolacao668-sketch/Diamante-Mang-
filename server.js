@@ -52,7 +52,7 @@ const icones = require('./icones');
 for (const n of ['512', '192'])
   app.get(`/img/icon-${n}.png`, (req, res) =>
     res.set('Cache-Control', 'public, max-age=31536000').type('jpg').send(Buffer.from(icones[n], 'base64')));
-for (const f of ['style.css', 'botoes.js', 'biblioteca.css', 'biblioteca.js', 'admin.css', 'admin.js', 'entrada-admin.js', 'manifest.json', 'sw.js'])
+for (const f of ['style.css', 'botoes.js', 'biblioteca.css', 'biblioteca.js', 'leitor-texto.js', 'admin.css', 'admin.js', 'entrada-admin.js', 'manifest.json', 'sw.js'])
   app.get('/' + f, arq(f));
 app.get(['/', '/index.html'], arq('index.html'));
 app.get('/biblioteca.html', async (req, res) => await ehLiberado(req) ? arq('biblioteca.html')(req, res) : res.redirect('/'));
@@ -343,7 +343,7 @@ new MongoClient(MONGODB_URI).connect().then(cliente => {
   const db = cliente.db('diamante');
   conteudos = db.collection('conteudos'); usuarios = db.collection('usuarios'); lixeira = db.collection('lixeira');
   require('./visao')(app, db, { soLiberado, ehAdmin, alvo }); // visão dos balões
-  require('./leitura')(app, db, { soAdmin, soLiberado, alvo, baixar }); // leitura para narração
+  require('./leitura')(app, db, { soAdmin, alvo, baixar }); // leitura para narração
   const lote = require('./lote')(app, db, { soAdmin, robo, montar });
   require('./saude')(app, db, { soAdmin, drive, baixar, robo, lote }); // robô 2: saúde da biblioteca
   require('./leve')(app, db, { soAdmin, soLiberado, saida }); // biblioteca em partes e Enviar 50
