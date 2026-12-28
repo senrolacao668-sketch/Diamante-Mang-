@@ -292,26 +292,45 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
       const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?${new URLSearchParams({ fields: campos, supportsAllDrives: 'true', key: DRIVE_API_KEY })}`, { signal: AbortSignal.timeout(20000) }).catch(() => null);
       return r?.ok ? r.json() : {};
     };
-    const pastas = new Map();
-    const pasta = async id => { if (!id) return ''; if (!pastas.has(id)) pastas.set(id, drive(id, 'name')); return (await pastas.get(id)).name || ''; };
     const todos = await jobs.find({}, { projection: { titulo: 1, estado: 1, feitas: 1, total: 1 } }).toArray(), itens = [];
     for (let i = 0; i < todos.length; i += 5) itens.push(...await Promise.all(todos.slice(i, i + 5).map(async j => {
       // todos os registros deste arquivo: _id começa com "arquivo:"
       const regs = await visao.find({ _id: { $gte: j._id + ':', $lt: j._id + ';' } }, { projection: { 'baloes.texto': 1 } }).toArray();
-      const paginas = new Map();
-      for (const r of regs) paginas.set(Number(r._id.split(':')[1]), (r.baloes || []).map(b => b.texto).join(' '));
-      const f = await drive(j._id, 'name,md5Checksum,parents');
-      return { id: j._id, titulo: j.titulo || '', estado: j.estado, feitas: j.feitas || 0, total: j.total || 0, registros: regs.length, paginas: paginas.size,
-        nome: f.name || '(não consegui ver o nome no Drive)', serie: await pasta(f.parents?.[0]), md5: f.md5Checksum || '', textos: paginas };
+      const paginas = new Map(), vias = new Map();
+      for (const r of regs) {
+        const [, n, direcao, , ...modelo] = r._id.split(':');
+        paginas.set(Number(n), (r.baloes || []).map(b => b.texto).join(' '));
+        vias.set(Number(n), [...(vias.get(Number(n)) || []), `${direcao} ${modelo.join(':')}`]);
+      }
+      const duplas = [...vias].filter(([, v]) => v.length > 1).sort((a, b) => a[0] - b[0]).map(([n, v]) => `página ${n}: ${v.join(' + ')}`);
+      const f = await drive(j._id, 'name,md5Checksum');
+      return { id: j._id, titulo: j.titulo || '', estado: j.estado, feitas: j.feitas || 0, total: j.total || 0, registros: regs.length, paginas: paginas.size, duplas,
+        nome: f.name || '(não consegui ver o nome no Drive)', serie: '', card: '', md5: f.md5Checksum || '', textos: paginas };
     })));
+    const titulos = [...new Set(itens.map(x => x.titulo.split(' — ')[0]))];
+    const ultimo = await lote.findOne({ _id: 'lote' });
+    const cards = await cont.find({ $or: [{ titulo: { $in: titulos } }, { 'capitulos.id': { $in: itens.map(x => x.id) } },
+      ...(ObjectId.isValid(ultimo?.card || '') ? [{ _id: new ObjectId(ultimo.card) }] : [])] }, { projection: { titulo: 1, link: 1, capitulos: 1 } }).toArray();
+    const onde = new Map(), falhas = [];
+    for (const c of cards) {
+      try { for (const a of await arquivosDo(c)) onde.set(a.id, { card: c.titulo, caminho: a.nome }); }
+      catch (e) { falhas.push(`${c.titulo}: ${e.message}`); }
+    }
+    for (const x of itens) {
+      const o = onde.get(x.id);
+      x.card = o?.card || '';
+      x.serie = o?.caminho.includes(' / ') ? o.caminho.slice(0, o.caminho.lastIndexOf(' / ')) : '';
+    }
+
     // Repetido: arquivo idêntico no Drive, ou quase o mesmo texto nas páginas
     const palavras = t => new Set(t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').split(' ').filter(p => p.length > 2));
     for (const x of itens) x.palavras = new Map([...x.textos].map(([n, t]) => [n, palavras(t)]).filter(([, p]) => p.size >= 5));
     const mesmoTexto = (a, b) => {
-      const comuns = [...a.palavras.keys()].filter(n => b.palavras.has(n));
-      if (comuns.length < 3) return false;
-      const iguais = comuns.filter(n => { const p = a.palavras.get(n), q = b.palavras.get(n), j = [...p].filter(w => q.has(w)).length; return j / (p.size + q.size - j) > 0.6; }).length;
-      return iguais >= comuns.length * 0.7 && comuns.length >= Math.min(a.palavras.size, b.palavras.size) * 0.7;
+      const [menor, maior] = a.palavras.size <= b.palavras.size ? [a, b] : [b, a];
+      if (menor.palavras.size < 3) return false;
+      const parecida = (p, q) => { const n = [...p].filter(w => q.has(w)).length; return n / (p.size + q.size - n) > 0.6; };
+      const achadas = [...menor.palavras.values()].filter(p => [...maior.palavras.values()].some(q => parecida(p, q))).length;
+      return achadas >= menor.palavras.size * 0.7;
     };
     const repetidos = [], vistos = new Set();
     for (const [i, a] of itens.entries()) {
@@ -319,10 +338,10 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
       const iguais = itens.slice(i + 1).filter(b => !vistos.has(b.id)).map(b => ({ b, motivo: a.md5 && a.md5 === b.md5 ? 'arquivo idêntico' : mesmoTexto(a, b) ? 'mesmo texto nas páginas' : '' })).filter(x => x.motivo);
       if (!iguais.length) continue;
       iguais.forEach(x => vistos.add(x.b.id));
-      const rotulo = x => `${x.serie ? x.serie + ' / ' : ''}${x.nome} (${x.paginas} páginas)`;
+      const rotulo = x => `${x.card ? x.card + ' / ' : ''}${x.serie ? x.serie + ' / ' : ''}${x.nome} (${x.paginas} páginas)`;
       repetidos.push({ motivo: [...new Set(iguais.map(x => x.motivo))].join(' e '), arquivos: [rotulo(a), ...iguais.map(x => rotulo(x.b))] });
     }
-    return { repetidos, itens: itens.map(({ textos, palavras, md5, ...x }) => x).sort((a, b) => a.serie.localeCompare(b.serie, 'pt', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt', { numeric: true })) };
+    return { falhas, repetidos, itens: itens.map(({ textos, palavras, md5, ...x }) => x).sort((a, b) => a.serie.localeCompare(b.serie, 'pt', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt', { numeric: true })) };
   }));
 
   // O Ouvir dos livros busca aqui o texto das páginas que são imagem

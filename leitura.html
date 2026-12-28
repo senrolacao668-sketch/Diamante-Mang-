@@ -53,8 +53,9 @@ document.getElementById('vg').onclick = async () => {
     linha(caixa, d.repetidos.length ? `⚠️ ${d.repetidos.length} caso(s) de repetido` : '✅ Nenhum arquivo repetido encontrado', 'h3');
     if (extra) linha(caixa, `⚠️ ${extra} página(s) com dois registros (direção ou modelo diferente)`);
     for (const g of d.repetidos) { const c = linha(caixa, ''); c.className = 'c'; c.style.borderColor = '#ffc21f'; linha(c, g.motivo); g.arquivos.forEach(a => linha(c, '• ' + a)); }
+    for (const f of d.falhas || []) linha(caixa, 'Não abri a pasta de ' + f);
     const series = new Map();
-    for (const x of d.itens) { const k = x.serie || '(sem pasta)'; if (!series.has(k)) series.set(k, []); series.get(k).push(x); }
+    for (const x of d.itens) { const k = x.card ? x.card + (x.serie ? ' / ' + x.serie : '') : '(card não encontrado)'; if (!series.has(k)) series.set(k, []); series.get(k).push(x); }
     for (const [nome, lista] of series) {
       linha(caixa, `📁 ${nome}: ${lista.length} arquivo(s), ${lista.reduce((s, x) => s + x.paginas, 0)} páginas`, 'h4');
       for (const x of lista) {
@@ -62,6 +63,16 @@ document.getElementById('vg').onclick = async () => {
         linha(c, x.nome);
         linha(c, `${x.paginas} páginas guardadas${x.total ? ' de ' + x.total : ''}${x.estado === 'pronto' ? '' : ' • incompleto'}`, 'small');
         linha(c, x.titulo, 'small');
+        linha(c, 'Toque para ver de onde é ▾', 'small');
+        c.onclick = () => {
+          if (c.dataset.aberto) return;
+          c.dataset.aberto = 1;
+          linha(c, 'Card: ' + (x.card || 'não encontrado'));
+          linha(c, 'Pasta: ' + (x.serie || 'direto no card'));
+          for (const p of x.duplas || []) linha(c, 'Dois registros, ' + p, 'small');
+          const a = linha(c, '📂 Abrir este arquivo no Drive', 'a');
+          a.href = 'https://drive.google.com/file/d/' + x.id + '/view'; a.target = '_blank'; a.rel = 'noopener'; a.style.display = 'inline-block';
+        };
       }
     }
   } catch (e) { linha(caixa, 'Não consegui conferir: ' + e.message); }
