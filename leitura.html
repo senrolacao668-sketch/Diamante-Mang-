@@ -39,6 +39,38 @@ $('r').replaceChildren(...d.paginas.map(p=>{const c=el('div','','c');c.append(el
 ver().catch(()=>{});setInterval(()=>ver().catch(()=>{}),6000);
 </script><button id="vg" style="width:100%">📋 Ver o que está guardado</button><div id="g"></div>
 <script>
+// Abre no leitor do próprio site, por cima desta tela
+async function abrirNoSite(x, botao) {
+  botao.disabled = true; botao.textContent = 'Procurando...';
+  try {
+    const ver = async p => {
+      const q = p ? '?' + new URLSearchParams({ item: p.item, s: p.s }) : '';
+      const r = await fetch('/api/leitor/' + x.cardId + q), d = await r.json();
+      if (!r.ok) throw new Error(d.erro || 'não abriu');
+      return d.itens || [];
+    };
+    // procura o arquivo, entrando primeiro nas subpastas do caminho dele
+    const caminho = (x.serie || '').split(' / '), fila = [null];
+    let filho, voltas = 0;
+    while (fila.length && !filho && voltas++ < 60) {
+      const itens = await ver(fila.shift());
+      filho = itens.find(i => i.item === x.id);
+      const pastas = itens.filter(i => !/\.(pdf|epub|cbz|cbr|jpe?g|png)$/i.test(i.nome));
+      const certa = pastas.find(i => caminho.includes(i.nome));
+      if (certa) fila.unshift(certa); else fila.push(...pastas);
+    }
+    if (!filho) throw new Error('não achei este capítulo dentro do card');
+    const caixa = document.createElement('div'), quadro = document.createElement('iframe'), sair = document.createElement('button');
+    caixa.style.cssText = 'position:fixed;inset:0;z-index:99;background:#060a2a;display:flex;flex-direction:column';
+    quadro.style.cssText = 'flex:1;border:0'; quadro.allow = 'autoplay; fullscreen'; sair.textContent = '✖ Voltar para a lista';
+    quadro.onload = () => quadro.contentWindow.abrirConteudo({ id: x.cardId, titulo: x.card, categoria: x.categoria, link: x.link }, filho);
+    quadro.src = '/biblioteca.html';
+    sair.onclick = () => caixa.remove();
+    caixa.append(quadro, sair); document.body.append(caixa);
+    botao.textContent = '📖 Abrir na biblioteca';
+  } catch (e) { botao.textContent = 'Não abriu: ' + e.message; }
+  botao.disabled = false;
+}
 // Só mostra: nada é apagado por aqui
 document.getElementById('vg').onclick = async () => {
   const caixa = document.getElementById('g'), botao = document.getElementById('vg');
@@ -60,6 +92,10 @@ document.getElementById('vg').onclick = async () => {
       linha(caixa, `📁 ${nome}: ${lista.length} arquivo(s), ${lista.reduce((s, x) => s + x.paginas, 0)} páginas`, 'h4');
       for (const x of lista) {
         const c = linha(caixa, ''); c.className = 'c';
+        // capa do próprio capítulo (primeira página)
+        const capa = linha(c, '', 'img'); capa.src = 'https://drive.google.com/thumbnail?id=' + x.id + '&sz=w200'; capa.loading = 'lazy'; capa.alt = '';
+        capa.style.cssText = 'float:right;width:84px;border-radius:8px;margin-left:8px'; capa.onerror = () => capa.remove();
+        c.style.display = 'flow-root';
         linha(c, x.nome);
         linha(c, `${x.paginas} páginas guardadas${x.total ? ' de ' + x.total : ''}${x.estado === 'pronto' ? '' : ' • incompleto'}`, 'small');
         linha(c, x.titulo, 'small');
@@ -70,8 +106,10 @@ document.getElementById('vg').onclick = async () => {
           linha(c, 'Card: ' + (x.card || 'não encontrado'));
           linha(c, 'Pasta: ' + (x.serie || 'direto no card'));
           for (const p of x.duplas || []) linha(c, 'Dois registros, ' + p, 'small');
-          const a = linha(c, '📂 Abrir este arquivo no Drive', 'a');
-          a.href = 'https://drive.google.com/file/d/' + x.id + '/view'; a.target = '_blank'; a.rel = 'noopener'; a.style.display = 'inline-block';
+          if (x.cardId) {
+            const b = linha(c, '📖 Abrir na biblioteca', 'button');
+            b.onclick = ev => { ev.stopPropagation(); abrirNoSite(x, b); };
+          }
         };
       }
     }

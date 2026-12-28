@@ -310,15 +310,16 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
     const titulos = [...new Set(itens.map(x => x.titulo.split(' — ')[0]))];
     const ultimo = await lote.findOne({ _id: 'lote' });
     const cards = await cont.find({ $or: [{ titulo: { $in: titulos } }, { 'capitulos.id': { $in: itens.map(x => x.id) } },
-      ...(ObjectId.isValid(ultimo?.card || '') ? [{ _id: new ObjectId(ultimo.card) }] : [])] }, { projection: { titulo: 1, link: 1, capitulos: 1 } }).toArray();
+      ...(ObjectId.isValid(ultimo?.card || '') ? [{ _id: new ObjectId(ultimo.card) }] : [])] }, { projection: { titulo: 1, link: 1, capitulos: 1, categoria: 1 } }).toArray();
     const onde = new Map(), falhas = [];
     for (const c of cards) {
-      try { for (const a of await arquivosDo(c)) onde.set(a.id, { card: c.titulo, caminho: a.nome }); }
+      try { for (const a of await arquivosDo(c)) onde.set(a.id, { card: c.titulo, caminho: a.nome, cardId: String(c._id), categoria: c.categoria, link: c.link }); }
       catch (e) { falhas.push(`${c.titulo}: ${e.message}`); }
     }
     for (const x of itens) {
       const o = onde.get(x.id);
       x.card = o?.card || '';
+      Object.assign(x, o && { cardId: o.cardId, categoria: o.categoria, link: o.link });
       x.serie = o?.caminho.includes(' / ') ? o.caminho.slice(0, o.caminho.lastIndexOf(' / ')) : '';
     }
 
