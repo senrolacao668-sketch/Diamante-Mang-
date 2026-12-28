@@ -543,8 +543,8 @@ async function carregar(continuar) {
       setTimeout(() => carregar(true), 300);
     }
   } catch {
-    const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque para tentar de novo.');
-    b.onclick = () => carregar(false); $('lista').replaceChildren(b);
+    const b = el('button', 'vazio', '⚠️ Não consegui carregar agora. Seus livros continuam salvos. Toque aqui para atualizar a página.'); b.style.cssText='color:#1a1a1a;background:#fff3cd';
+    b.onclick = () => location.reload(); $('lista').replaceChildren(b);
   } finally { carregandoCat = false; }
 }
 let esperaBusca;
