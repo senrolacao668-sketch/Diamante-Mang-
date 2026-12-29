@@ -154,7 +154,7 @@
     topo.append(el('span', '', 'A-'), regua, el('span', '', 'A+'), numero, botaoLeitor('Tema', () => {
       const nomes = Object.keys(TEMAS);
       tema = nomes[(nomes.indexOf(tema) + 1) % nomes.length];
-      gravar('dm-tema', tema);
+      // só salva no Confirmar
       pintar();
     }));
     barra.append(botaoLeitor('◀ Anterior', () => virar(-1)), conta, botaoLeitor('Próxima ▶', () => virar(1)),
@@ -213,7 +213,7 @@
       }
     }
     regua.oninput = () => { numero.textContent = regua.value; };
-    regua.onchange = () => { nivel = Number(regua.value); gravar('dm-letra', nivel); medir(); };
+    regua.onchange = () => { nivel = Number(regua.value); medir(); }; // só salva no Confirmar
     let x = null, y = 0;
     janela.ontouchstart = e => { x = e.touches.length === 1 ? e.touches[0].clientX : null; y = e.touches[0].clientY; };
     janela.ontouchend = e => {
