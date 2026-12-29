@@ -131,10 +131,25 @@ module.exports = (app, db, d) => {
   app.post('/api/posicoes-parar', soAdmin, rota(async () => { parar = true; await gravar({ ligado: false }); return {}; }));
   app.get('/api/posicoes', soAdmin, rota(async () => ({ ...estado, ativo, faltam: await visao.countDocuments(filtro()), cota: await usadas(), teto: Number(LEITURA_TETO_DIA) })));
   const falhadas = () => ({ _id: filtro()._id, 'baloes.0': { $exists: true }, 'baloes.caixa': { $exists: false }, semPos: { $gte: 1 } });
-  app.get('/api/posicoes-falhas', soAdmin, rota(async () => Promise.all((await visao.find(falhadas(), { projection: { semPosMotivo: 1 } }).toArray()).map(async r => {
+  app.get('/api/posicoes-falhas', soAdmin, rota(async () => Promise.all((await visao.find(falhadas(), { projection: { semPosMotivo: 1, 'baloes.texto': 1 } }).toArray()).map(async r => {
     const [arquivo, n] = r._id.split(':');
-    return `${(await jobs.findOne({ _id: arquivo }))?.titulo || 'arquivo'}, página ${n}${r.semPosMotivo ? ': ' + r.semPosMotivo : ''}`;
+    return { arquivo, n: Number(n), titulo: (await jobs.findOne({ _id: arquivo }))?.titulo || 'arquivo',
+      motivo: r.semPosMotivo || 'não foi guardado', textos: (r.baloes || []).map(b => b.texto) };
   }))));
+  // Visor: entrega o PDF só de arquivo que está na lista das falhas. Não usa a Gemini.
+  app.get('/api/posicoes-pdf/:arquivo', soAdmin, async (req, res) => {
+    const id = req.params.arquivo, parar = new AbortController();
+    res.on('close', () => parar.abort());
+    try {
+      if (!/^[\w-]+$/.test(id) || !(await visao.countDocuments({ _id: { $gte: id + ':', $lt: id + ';' } }))) return res.sendStatus(404);
+      const { r, erro } = await baixar(id, /^bytes=\d+-\d*$/.test(req.headers.range || '') ? req.headers.range : null, parar.signal);
+      if (erro) return res.status(502).json({ erro });
+      const cab = { 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-transform' };
+      for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) cab[h] = r.headers.get(h);
+      res.status(r.status).set(cab);
+      await pipeline(Readable.fromWeb(r.body), res);
+    } catch { if (!res.headersSent) res.sendStatus(502); else res.destroy(); }
+  });
   // Devolve as que falharam para a fila e começa de novo
   app.post('/api/posicoes-refazer', soAdmin, rota(async () => {
     await visao.updateMany(falhadas(), { $unset: { semPos: '' } });
@@ -143,11 +158,23 @@ module.exports = (app, db, d) => {
   app.get('/posicoes', soAdmin, (req, res) => res.send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Posições</title>
 <body style="background:#060b2a;color:#fff;font:18px sans-serif;padding:16px;line-height:1.5"><h2>Posições das páginas antigas</h2><p id="s">Contando…</p><p id="a"></p><p id="c"></p><p id="e" style="color:#ffd54a"></p>
 <button id="b" style="width:100%;padding:18px;font-size:18px;border-radius:30px;border:0;background:#1e78ff;color:#fff">…</button><button id="f" style="width:100%;padding:14px;font-size:16px;border-radius:30px;border:1px solid #1e78ff;background:none;color:#fff;margin-top:10px">Ver as que falharam</button><ul id="l" style="padding-left:18px;font-size:14px"></ul><button id="z" style="width:100%;padding:14px;font-size:16px;border-radius:30px;border:0;background:#e08a00;color:#fff">↻ Tentar de novo as que falharam</button><p>Pode fechar esta tela: o trabalho continua no servidor.</p><p><a href="/leitura" style="color:#9cf">Voltar à Leitura</a></p>
-<script>let r=false;const $=i=>document.getElementById(i);
+<div id="v" style="display:none;position:fixed;inset:0;overflow:auto;background:#060b2a;padding:12px;z-index:5"><button id="vf" style="width:100%;padding:12px;font-size:16px;border-radius:30px;border:1px solid #1e78ff;background:none;color:#fff">← Voltar à lista</button><p id="vt"></p><p id="vm" style="color:#ffd54a"></p><div id="vc"></div><p>Texto guardado desta página:</p><ol id="vx"></ol></div>
+<script>const B='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';let r=false;const $=i=>document.getElementById(i);
 async function ver(){try{const d=await(await fetch('/api/posicoes')).json();r=d.ativo;$('s').textContent='Faltam '+d.faltam+' páginas. Feitas: '+d.feitas+'. Falhas: '+d.falhas+'.';$('a').textContent=d.agora?'📖 '+d.agora:'';
 $('c').textContent='Cota de hoje: '+d.cota.map((n,i)=>n===null?'':'Gemini '+(i+1)+': '+n+'/'+d.teto).filter(Boolean).join(', ');$('e').textContent=d.mensagem||'';$('b').textContent=r?'⏸ Parar':'▶ Ler só as posições';}catch{$('e').textContent='Sem resposta do site.';}}
 $('b').onclick=async()=>{await fetch(r?'/api/posicoes-parar':'/api/posicoes',{method:'POST'});ver();};
-$('f').onclick=async()=>{const l=await(await fetch('/api/posicoes-falhas')).json();$('l').replaceChildren(...(l.length?l:['Nenhuma página ficou sem posição.']).map(t=>{const i=document.createElement('li');i.textContent=t;return i;}));};
+const no=(t,x)=>{const e=document.createElement(t);if(x)e.textContent=x;return e;};
+let doc,aberto,vez=0;
+async function abrir(p){const v=++vez,box=$('v');box.style.display='block';$('vt').textContent=p.titulo+', página '+p.n;$('vm').textContent='Motivo da falha: '+p.motivo;
+$('vx').replaceChildren(...p.textos.map(t=>no('li',t)));$('vc').textContent='Abrindo a página…';
+try{if(!window.pdfjsLib)await new Promise((ok,er)=>{const s=no('script');s.src=B+'pdf.min.js';s.onload=ok;s.onerror=er;document.head.append(s);});
+pdfjsLib.GlobalWorkerOptions.workerSrc=B+'pdf.worker.min.js';
+if(aberto!==p.arquivo){await doc?.destroy();aberto=null;doc=await pdfjsLib.getDocument({url:'/api/posicoes-pdf/'+p.arquivo,isEvalSupported:false,disableAutoFetch:true,disableStream:true,rangeChunkSize:1048576}).promise;aberto=p.arquivo;}
+const pg=await doc.getPage(p.n),w=pg.getViewport({scale:1}).width,vp=pg.getViewport({scale:1100/w}),c=no('canvas');c.width=vp.width;c.height=vp.height;c.style.width='100%';
+await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;if(v===vez)$('vc').replaceChildren(c);}catch{if(v===vez)$('vc').textContent='Não consegui abrir esta página.';}}
+$('vf').onclick=()=>{vez++;$('v').style.display='none';};
+$('f').onclick=async()=>{const l=await(await fetch('/api/posicoes-falhas')).json();$('l').replaceChildren(...(l.length?l.map(p=>{const i=no('li'),a=no('a',p.titulo+', página '+p.n),m=no('div',p.motivo);
+a.href='#';a.style.color='#9cf';a.onclick=e=>{e.preventDefault();abrir(p);};m.style.color='#ffd54a';i.style.marginBottom='12px';i.append(a,m);return i;}):[no('li','Nenhuma página ficou sem posição.')]));};
 $('z').onclick=async()=>{await fetch('/api/posicoes-refazer',{method:'POST'});$('l').textContent='';ver();};
 ver();setInterval(ver,5000);</script>`));
 
