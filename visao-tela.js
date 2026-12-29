@@ -36,6 +36,18 @@
       return;
     }
     if (!area.isConnected) return doc.destroy();
+    // Livro com texto abre direto na régua, a não ser que a pessoa prefira a página original
+    const livroTexto = !/mang|hq|gibi|anime/i.test(item?.categoria || '') && !!window.modoTexto;
+    const vistaChave = `dm-vista-${item.id}-${filho?.item || ''}`;
+    const abrirTexto = pronto => window.modoTexto(ctx, pronto, () => {
+      localStorage.setItem(vistaChave, 'original');
+      window.abrirConteudo(item, filho, ctx.voltar);
+    });
+    if (livroTexto && localStorage.getItem(vistaChave) !== 'original') {
+      const comTexto = await window.temTexto(doc, url, Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages));
+      if (!area.isConnected) return doc.destroy();
+      if (comTexto) return abrirTexto(doc);
+    }
     const vista = el('div'), trilho = el('div'), luz = el('div'), barra = el('div'), numero = el('b');
     vista.style.cssText = 'position:relative;display:flex;flex:1;align-self:stretch;min-height:0;overflow:auto;touch-action:pan-x pan-y';
     trilho.style.cssText = 'align-self:stretch;flex:none;height:3px;background:#1d2858';
@@ -43,9 +55,7 @@
     trilho.append(luz);
     barra.style.cssText = 'align-self:stretch;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#141b3d';
     numero.style.cssText = 'min-width:64px;text-align:center';
-    const nivelRegua = Math.min(14, Math.max(1, Number(localStorage.getItem('dm-letra')) || 6));
-    const zoomRegua = /livro/i.test(item?.categoria || '') ? Math.max(1, Math.min(4, nivelRegua / 6)) : 1; // régua só em livro
-    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = zoomRegua, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
+    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = 1, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
     const largura = () => { if (folha) folha.style.width = vista.clientWidth * zoom + 'px'; };
     // Muda o zoom mantendo parado o ponto (x, y) que está sob os dedos
     function aproximar(novo, x = vista.clientWidth / 2, y = vista.clientHeight / 2) {
@@ -79,7 +89,7 @@
     }
     function ir(n) {
       if (n < 1 || n > doc.numPages) return;
-      pagina = n; zoom = zoomRegua; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
+      pagina = n; zoom = 1; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
       numero.textContent = `${n} / ${doc.numPages}`; luz.style.width = n / doc.numPages * 100 + '%';
       localStorage.setItem(chave, n);
       desenhar();
@@ -119,19 +129,20 @@
     area.style.justifyContent = 'flex-start';
     area.replaceChildren(vista, trilho, barra);
     ir(pagina);
+    const linha = el('div');
+    linha.style.cssText = 'align-self:stretch;flex:none;display:flex;gap:8px;margin:8px 12px';
+    if (livroTexto) {
+      const m = botaoLeitor('📖 Modo texto', () => { localStorage.removeItem(vistaChave); abrirTexto(); });
+      m.style.cssText += ';flex:1;margin:0';
+      linha.append(m);
+      area.insertBefore(linha, trilho);
+    }
     // A narração que já existia continua, agora dentro do leitor
     fetch('/api/visao').then(r => r.json()).then(v => {
       if (!v.pode || !vista.isConnected) return;
       const b = botaoLeitor('🎧 Narrar balões', () => narrar(ctx, v.admin));
       b.style.cssText += ';flex:1;margin:0';
-      const linha = el('div');
-      linha.style.cssText = 'align-self:stretch;flex:none;display:flex;gap:8px;margin:8px 12px';
-      linha.append(b);
-      if (v.admin && !ehQuadrinho(item) && window.modoTexto) {
-        const m = botaoLeitor('📖 Modo texto', () => window.modoTexto(ctx));
-        m.style.cssText += ';flex:1;margin:0';
-        linha.append(m);
-      }
+      linha.prepend(b);
       area.insertBefore(linha, trilho);
       const cheia = botaoCheia();
       if (cheia && v.admin && ehQuadrinho(item)) cheia.onclick = () => {

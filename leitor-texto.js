@@ -1,17 +1,12 @@
 // Leitor de texto do EPUB e do PDF: letra de 1 a 14, tema, deslizar e lugar salvo.
-// Por enquanto só o administrador vê. Os outros continuam no leitor de sempre.
+// Vale para todos os usuários. Mangá, HQ e gibi continuam no leitor de páginas.
 (() => {
-  const original = window.abrirEpub;
   const PX = [12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 31, 34, 38];
   const TEMAS = { claro: ['#ffffff', '#1a1a1a'], sepia: ['#f4ecd8', '#4b382a'], escuro: ['#121212', '#e0e0e0'] };
   const ler = k => { try { return localStorage.getItem(k); } catch { return null; } };
   const gravar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 
   window.abrirEpub = async (area, url) => {
-    let eu = {};
-    try { eu = await (await fetch('/api/eu')).json(); } catch {}
-    if (!eu.admin) return original(area, url);
-
     await script('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
     await script('https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js');
     const r = await fetch(url);
@@ -47,8 +42,12 @@
     const book = livro = ePub(dados);
     const tela = book.renderTo(pagina, { width: '100%', height: '100%', flow: 'paginated', spread: 'none' });
     tela.themes.default({
-      'p, li, div, span, blockquote, td': { 'font-size': 'inherit !important', 'line-height': '1.6 !important' },
-      'body *': { color: 'inherit !important', 'background-color': 'transparent !important' },
+      // Todo elemento segue a régua, mesmo quando o livro fixa o tamanho por dentro
+      'body *': { 'font-size': 'inherit !important', 'line-height': '1.6 !important', color: 'inherit !important', 'background-color': 'transparent !important' },
+      'body h1': { 'font-size': '1.5em !important' },
+      'body h2': { 'font-size': '1.3em !important' },
+      'body h3': { 'font-size': '1.15em !important' },
+      'body sup, body sub': { 'font-size': '0.75em !important' },
       'img, svg': { 'max-width': '100% !important' }
     });
     const estilo = () => {
@@ -117,16 +116,33 @@
   }
 
   window.modoTexto = modoTexto;
-  async function modoTexto({ item, filho, voltar }) {
-    const area = moldura(filho ? filho.nome : item.titulo, () => window.abrirConteudo(item, filho, voltar));
+  async function guardado(url, n) {
+    const d = await fetch(url.replace('/api/pdf/', '/api/leitura-pagina/') + (url.includes('?') ? '&' : '?') + 'pagina=' + n).then(r => r.json()).catch(() => null);
+    return d?.baloes?.length ? d.baloes.map(b => b.texto) : null;
+  }
+  // Olha a página atual e as seguintes: tem texto para a régua?
+  window.temTexto = async (doc, url, atual) => {
+    for (let n = atual; n <= Math.min(doc.numPages, atual + 4); n++) {
+      try {
+        const p = await doc.getPage(n), t = (await p.getTextContent()).items.map(x => x.str || '').join('');
+        p.cleanup();
+        if ((t.match(/\p{L}/gu)?.length || 0) > 100 || (await guardado(url, n))) return true;
+      } catch {}
+    }
+    return false;
+  };
+  async function modoTexto({ item, filho, voltar }, pronto, verOriginal) {
+    const area = moldura(filho ? filho.nome : item.titulo, voltar || fecharLeitor);
     area.textContent = 'Abrindo o texto…';
     const url = `/api/pdf/${item.id}` + (filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '');
-    let doc;
+    let doc = pronto;
     try {
+      if (!doc) {
       const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
       await script(BASE + 'pdf.min.js');
       pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
       doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+      }
     } catch {
       if (area.isConnected) area.textContent = 'Não consegui abrir o texto deste arquivo. Toque em Voltar.';
       return;
@@ -138,8 +154,11 @@
     let tema = TEMAS[ler('dm-tema')] ? ler('dm-tema') : 'claro';
     const chave = 'dm-texto-' + url;
     let [pagina, ponto] = (ler(chave) || '1|0').split('|').map(Number);
-    pagina = Math.min(Math.max(1, pagina || 1), doc.numPages);
     ponto = ponto || 0; // parte da página já lida, de 0 a 1
+    // Mesma página do leitor original e da narração
+    const chavePag = `dm-baloes-${item.id}-${filho?.item || ''}-pag`, comum = Number(ler(chavePag));
+    if (comum && comum !== pagina) { pagina = comum; ponto = 0; }
+    pagina = Math.min(Math.max(1, pagina || 1), doc.numPages);
     let telaAtual = 0, total = 1, pedido = 0, carregandoPagina = false;
 
     const topo = el('div'), janela = el('div'), texto = el('div'), barra = el('div'), conta = el('span');
@@ -154,21 +173,19 @@
     topo.append(el('span', '', 'A-'), regua, el('span', '', 'A+'), numero, botaoLeitor('Tema', () => {
       const nomes = Object.keys(TEMAS);
       tema = nomes[(nomes.indexOf(tema) + 1) % nomes.length];
-      // só salva no Confirmar
+      gravar('dm-tema', tema);
       pintar();
     }));
-    barra.append(botaoLeitor('◀ Anterior', () => virar(-1)), conta, botaoLeitor('Próxima ▶', () => virar(1)),
-      botaoLeitor('✅ Confirmar', () => {
-        gravar('dm-letra', nivel); gravar('dm-tema', tema);
-        // Volta pra primeira tela, que abre no zoom da régua salva
-        window.abrirConteudo(item, filho, voltar);
-      }));
+    barra.append(botaoLeitor('◀ Anterior', () => virar(-1)), conta, botaoLeitor('Próxima ▶', () => virar(1)));
+    // Para ver figuras e a página como foi impressa
+    if (verOriginal) topo.append(botaoLeitor('📄', verOriginal));
+    topo.lastChild.setAttribute('aria-label', 'Página original');
     janela.append(texto);
     area.style.cssText += ';display:flex;flex-direction:column';
     area.replaceChildren(topo, janela, barra);
 
     const pintar = () => { [janela.style.background, janela.style.color] = TEMAS[tema]; };
-    const salvar = () => gravar(chave, pagina + '|' + ponto);
+    const salvar = () => { gravar(chave, pagina + '|' + ponto); gravar(chavePag, pagina); };
     function mostrar() {
       texto.style.transform = `translateX(${-telaAtual * janela.clientWidth}px)`;
       conta.textContent = `Página ${pagina} de ${doc.numPages}, tela ${telaAtual + 1} de ${total}`;
@@ -194,9 +211,11 @@
         const p = await doc.getPage(n);
         lista = paragrafos((await p.getTextContent()).items);
         p.cleanup();
+        // Página escaneada: usa o texto que a leitura em lote já guardou
+        if (!/\p{L}{2}/u.test(lista.join(''))) lista = (await guardado(url, n)) || lista;
       } catch { lista = ['Não consegui ler esta página. Passe para a próxima ou volte.']; }
       if (meu !== pedido || !area.isConnected) return;
-      if (!/\p{L}{2}/u.test(lista.join(''))) lista = ['Esta página não tem texto (é imagem). Passe para a próxima, ou toque em Voltar para ver a página original.'];
+      if (!/\p{L}{2}/u.test(lista.join(''))) lista = ['Esta página não tem texto (é imagem). Passe para a próxima, ou toque em 📄 para ver a página original.'];
       texto.replaceChildren(...lista.map(t => { const x = el('p', '', t); x.style.margin = '0 0 .8em'; return x; }));
       if (noFim) ponto = 1;
       medir();
@@ -214,7 +233,7 @@
       }
     }
     regua.oninput = () => { numero.textContent = regua.value; };
-    regua.onchange = () => { nivel = Number(regua.value); medir(); }; // só salva no Confirmar
+    regua.onchange = () => { nivel = Number(regua.value); gravar('dm-letra', nivel); medir(); };
     let x = null, y = 0;
     janela.ontouchstart = e => { x = e.touches.length === 1 ? e.touches[0].clientX : null; y = e.touches[0].clientY; };
     janela.ontouchend = e => {

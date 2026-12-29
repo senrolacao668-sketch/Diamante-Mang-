@@ -35,7 +35,8 @@ module.exports = (app, db, d) => {
       if (r.status === 400 || r.status === 413) throw new Error('a Gemini não aceitou esta página');
       if (!r.ok) { estado.mensagem = 'Uma chave da Gemini foi recusada (código ' + r.status + ').'; continue; }
       const j = await r.json();
-      return JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join('')).caixas;
+      // barra invertida solta quebrava a leitura do JSON (mesma correção da leitura.js)
+      return JSON.parse(j.candidates[0].content.parts.map(p => p.text || '').join('').replace(/\\(\\|["\/bfnrt]|u[0-9a-fA-F]{4})?/g, (t, ok) => ok ? t : '\\\\')).caixas;
     }
     throw fim(parado() ? 'Pausado.' : 'Cota usada ou Gemini ocupada. Continuo sozinho.');
   }
