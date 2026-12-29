@@ -23,10 +23,7 @@
     const chave = `dm-baloes-${item.id}-${filho?.item || ''}-pag`;
     let doc;
     try {
-      const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
-      await script(BASE + 'pdf.min.js');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
-      doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+      doc = await window.abrirPdfGuardado(url);
     } catch (e) {
       if (!area.isConnected) return;
       // Arquivo que não é PDF continua abrindo como antes
@@ -35,19 +32,10 @@
         botaoLeitor('Tentar de novo', () => lerNitido(ctx, area, arquivo)));
       return;
     }
-    if (!area.isConnected) return doc.destroy();
-    // Livro com texto abre direto na régua, a não ser que a pessoa prefira a página original
+    if (!area.isConnected) return;
+    // Livro lê com letra grande aqui mesmo; a régua (Modo texto) só escolhe o tamanho
     const livroTexto = !/mang|hq|gibi|anime/i.test(item?.categoria || '') && !!window.modoTexto;
-    const vistaChave = `dm-vista-${item.id}-${filho?.item || ''}`;
-    const abrirTexto = pronto => window.modoTexto(ctx, pronto, () => {
-      localStorage.setItem(vistaChave, 'original');
-      window.abrirConteudo(item, filho, ctx.voltar);
-    });
-    if (livroTexto && localStorage.getItem(vistaChave) !== 'original') {
-      const comTexto = await window.temTexto(doc, url, Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages));
-      if (!area.isConnected) return doc.destroy();
-      if (comTexto) return abrirTexto(doc);
-    }
+    const abrirRegua = () => window.modoTexto(ctx, () => window.abrirConteudo(item, filho, ctx.voltar));
     const vista = el('div'), trilho = el('div'), luz = el('div'), barra = el('div'), numero = el('b');
     vista.style.cssText = 'position:relative;display:flex;flex:1;align-self:stretch;min-height:0;overflow:auto;touch-action:pan-x pan-y';
     trilho.style.cssText = 'align-self:stretch;flex:none;height:3px;background:#1d2858';
@@ -56,6 +44,11 @@
     barra.style.cssText = 'align-self:stretch;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#141b3d';
     numero.style.cssText = 'min-width:64px;text-align:center';
     let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = 1, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
+    let letra = null, verImagem = false;
+    // Lugar dentro da página, o mesmo que a régua usa
+    const lugar = 'dm-texto-' + url;
+    const [pagLugar, pontoLugar] = (localStorage.getItem(lugar) || '').split('|').map(Number);
+    let ponto = pagLugar === pagina ? pontoLugar || 0 : 0;
     const largura = () => { if (folha) folha.style.width = vista.clientWidth * zoom + 'px'; };
     // Muda o zoom mantendo parado o ponto (x, y) que está sob os dedos
     function aproximar(novo, x = vista.clientWidth / 2, y = vista.clientHeight / 2) {
@@ -64,10 +57,28 @@
       zoom = Math.max(1, Math.min(4, novo)); largura();
       vista.scrollLeft = px * zoom + folha.offsetLeft - x; vista.scrollTop = py * zoom + folha.offsetTop - y;
     }
+    const contar = (t, total) => { numero.textContent = `${pagina} / ${doc.numPages}` + (total > 1 ? ` · ${t + 1}/${total}` : ''); };
+    // Zoom só vale para a página em imagem
+    const botoesZoom = mostrar => barra.querySelectorAll('[aria-label="Diminuir"],[aria-label="Aumentar"]')
+      .forEach(b => { b.style.display = mostrar ? '' : 'none'; });
     async function desenhar() {
+      if (letra) return;
       const meu = ++pedido;
       tarefa?.cancel();
       try {
+        if (livroTexto && !verImagem) {
+          const lista = await window.textoDaPagina(doc, url, pagina).catch(() => null);
+          if (meu !== pedido || !area.isConnected) return;
+          if (lista) {
+            letra = window.folhaDeLetra(lista, ponto, (t, total) => {
+              ponto = t / total; localStorage.setItem(lugar, pagina + '|' + ponto); contar(t, total);
+            });
+            botoesZoom(false);
+            vista.replaceChildren(letra.janela);
+            return;
+          }
+          botoesZoom(true); // página só de imagem: mostra como foi impressa
+        }
         const p = await doc.getPage(pagina), v1 = p.getViewport({ scale: 1 });
         if (meu !== pedido || !area.isConnected) return;
         // Até 9 milhões de pontos, para não estourar a memória do celular
@@ -87,13 +98,17 @@
         if (meu === pedido && !folha) vista.textContent = 'Não consegui desenhar esta página. Toque em ›.';
       }
     }
-    function ir(n) {
+    function ir(n, noFim) {
       if (n < 1 || n > doc.numPages) return;
+      if (n !== pagina) ponto = noFim ? 1 : 0;
+      letra = null; verImagem = false;
       pagina = n; zoom = 1; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
       numero.textContent = `${n} / ${doc.numPages}`; luz.style.width = n / doc.numPages * 100 + '%';
       localStorage.setItem(chave, n);
       desenhar();
     }
+    // No livro, ‹ › passam as telas da letra grande antes de trocar de página
+    function virar(d) { if (!letra?.virar(d)) ir(pagina + d, d < 0); }
     const dedos = e => {
       const [a, b] = e.touches, c = vista.getBoundingClientRect();
       return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - c.left, y: (a.clientY + b.clientY) / 2 - c.top };
@@ -113,7 +128,7 @@
       else if (toque && e.type === 'touchend') {
         // Arrastar para o lado vira a página
         const dx = e.changedTouches[0].clientX - toque.clientX, dy = e.changedTouches[0].clientY - toque.clientY;
-        if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) ir(pagina + (dx < 0 ? 1 : -1));
+        if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) virar(dx < 0 ? 1 : -1);
       }
       toque = null;
     };
@@ -121,18 +136,20 @@
     vista.addEventListener('touchcancel', soltar);
     // Dois toques: aproxima ou volta
     vista.ondblclick = e => {
+      // No livro, dois toques na letra mostram a página impressa (figuras); virar volta à letra
+      if (letra) { letra = null; verImagem = true; botoesZoom(true); vista.replaceChildren(); desenhar(); return; }
       const c = vista.getBoundingClientRect();
       aproximar(zoom > 1 ? 1 : 2.5, e.clientX - c.left, e.clientY - c.top); desenhar();
     };
-    barra.append(redondo('‹', 'Página anterior', () => ir(pagina - 1)), redondo('−', 'Diminuir', () => { aproximar(zoom / 1.4); desenhar(); }),
-      numero, redondo('+', 'Aumentar', () => { aproximar(zoom * 1.4); desenhar(); }), redondo('›', 'Próxima página', () => ir(pagina + 1)));
+    barra.append(redondo('‹', 'Página anterior', () => virar(-1)), redondo('−', 'Diminuir', () => { aproximar(zoom / 1.4); desenhar(); }),
+      numero, redondo('+', 'Aumentar', () => { aproximar(zoom * 1.4); desenhar(); }), redondo('›', 'Próxima página', () => virar(1)));
     area.style.justifyContent = 'flex-start';
     area.replaceChildren(vista, trilho, barra);
     ir(pagina);
     const linha = el('div');
     linha.style.cssText = 'align-self:stretch;flex:none;display:flex;gap:8px;margin:8px 12px';
     if (livroTexto) {
-      const m = botaoLeitor('📖 Modo texto', () => { localStorage.removeItem(vistaChave); abrirTexto(); });
+      const m = botaoLeitor('📖 Modo texto', abrirRegua);
       m.style.cssText += ';flex:1;margin:0';
       linha.append(m);
       area.insertBefore(linha, trilho);

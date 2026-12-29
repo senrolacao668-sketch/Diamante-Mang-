@@ -97,7 +97,7 @@
     previaAntes(area, arquivo);
     const ctx = atual;
     if (!ctx || /hq|mang|gibi/i.test(ctx.item.categoria || '')) return; // Modo texto é só para livro
-    // O botão Modo texto fica ao lado do Narrar balões, no visao-tela.js
+    // O botão Modo texto (régua) fica ao lado do Narrar balões, no visao-tela.js
   };
 
   // Junta as linhas do PDF em parágrafos
@@ -116,39 +116,84 @@
   }
 
   window.modoTexto = modoTexto;
+
+  // O último PDF aberto fica guardado: ler, régua e Voltar não baixam tudo de novo
+  let aberto = null;
+  window.abrirPdfGuardado = url => {
+    if (aberto?.url === url) return aberto.promessa;
+    aberto?.promessa.then(d => d.destroy()).catch(() => {});
+    const novo = aberto = { url };
+    novo.promessa = (async () => {
+      const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+      await script(BASE + 'pdf.min.js');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
+      return pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+    })();
+    // Deu erro: a próxima tentativa abre do começo
+    novo.promessa.catch(() => { if (aberto === novo) aberto = null; });
+    return novo.promessa;
+  };
   async function guardado(url, n) {
     const d = await fetch(url.replace('/api/pdf/', '/api/leitura-pagina/') + (url.includes('?') ? '&' : '?') + 'pagina=' + n).then(r => r.json()).catch(() => null);
     return d?.baloes?.length ? d.baloes.map(b => b.texto) : null;
   }
-  // Olha a página atual e as seguintes: tem texto para a régua?
-  window.temTexto = async (doc, url, atual) => {
-    for (let n = atual; n <= Math.min(doc.numPages, atual + 4); n++) {
-      try {
-        const p = await doc.getPage(n), t = (await p.getTextContent()).items.map(x => x.str || '').join('');
-        p.cleanup();
-        if ((t.match(/\p{L}/gu)?.length || 0) > 100 || (await guardado(url, n))) return true;
-      } catch {}
-    }
-    return false;
+  // Texto de uma página do PDF, ou null quando ela é só imagem
+  window.textoDaPagina = async (doc, url, n) => {
+    const p = await doc.getPage(n);
+    let lista = paragrafos((await p.getTextContent()).items);
+    p.cleanup();
+    // Página escaneada: usa o texto que a leitura em lote já guardou
+    if (!/\p{L}{2}/u.test(lista.join(''))) lista = (await guardado(url, n)) || [];
+    return /\p{L}{2}/u.test(lista.join('')) ? lista : null;
   };
-  async function modoTexto({ item, filho, voltar }, pronto, verOriginal) {
-    const area = moldura(filho ? filho.nome : item.titulo, voltar || fecharLeitor);
+  const paragrafo = t => { const x = el('p', '', t); x.style.margin = '0 0 .8em'; return x; };
+
+  // Letra grande na tela de leitura, com o tamanho e o tema salvos na régua.
+  // Divide em telas inteiras: não corta linha e não precisa arrastar.
+  window.folhaDeLetra = (lista, ponto, mudou) => {
+    const nivel = Math.min(14, Math.max(1, Number(ler('dm-letra')) || 6));
+    const [fundo, cor] = TEMAS[ler('dm-tema')] || TEMAS.claro;
+    const janela = el('div'), texto = el('div');
+    janela.style.cssText = `align-self:stretch;flex:1;min-width:0;overflow:hidden;box-sizing:border-box;padding:14px 0;touch-action:none;background:${fundo};color:${cor};text-align:left`;
+    texto.style.cssText = `height:100%;box-sizing:border-box;padding:0 16px;column-gap:32px;column-fill:auto;line-height:1.6;font-family:Georgia,serif;overflow-wrap:break-word;font-size:${PX[nivel - 1]}px`;
+    texto.append(...lista.map(paragrafo));
+    janela.append(texto);
+    let tela = 0, total = 1, w = 0;
+    const mostrar = () => { texto.style.transform = `translateX(${-tela * w}px)`; mudou(tela, total); };
+    new ResizeObserver(() => {
+      w = janela.clientWidth; // número inteiro: as telas não saem do lugar
+      if (!w) return;
+      texto.style.width = w + 'px';
+      texto.style.columnWidth = (w - 32) + 'px';
+      total = Math.max(1, Math.round(texto.scrollWidth / w));
+      tela = Math.min(total - 1, Math.floor(ponto * total + 0.001));
+      mostrar();
+    }).observe(janela);
+    return {
+      janela,
+      // false: acabaram as telas desta página
+      virar(d) {
+        const nova = tela + d;
+        if (nova < 0 || nova >= total) return false;
+        tela = nova; ponto = nova / total; mostrar();
+        return true;
+      }
+    };
+  };
+
+  // Régua: só escolhe o tamanho e o tema. A leitura é na tela do livro.
+  async function modoTexto({ item, filho, voltar }, confirmar) {
+    const area = moldura(filho ? filho.nome : item.titulo, confirmar || voltar || fecharLeitor);
     area.textContent = 'Abrindo o texto…';
     const url = `/api/pdf/${item.id}` + (filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '');
-    let doc = pronto;
+    let doc;
     try {
-      if (!doc) {
-      const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
-      await script(BASE + 'pdf.min.js');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
-      doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
-      }
+      doc = await window.abrirPdfGuardado(url);
     } catch {
       if (area.isConnected) area.textContent = 'Não consegui abrir o texto deste arquivo. Toque em Voltar.';
       return;
     }
-    if (!area.isConnected) return doc.destroy();
-    livro = doc; // o Voltar fecha o arquivo
+    if (!area.isConnected) return;
 
     let nivel = Math.min(14, Math.max(1, Number(ler('dm-letra')) || 6));
     let tema = TEMAS[ler('dm-tema')] ? ler('dm-tema') : 'claro';
@@ -159,13 +204,12 @@
     const chavePag = `dm-baloes-${item.id}-${filho?.item || ''}-pag`, comum = Number(ler(chavePag));
     if (comum && comum !== pagina) { pagina = comum; ponto = 0; }
     pagina = Math.min(Math.max(1, pagina || 1), doc.numPages);
-    let telaAtual = 0, total = 1, pedido = 0, carregandoPagina = false;
+    let telaAtual = 0, total = 1, carregandoPagina = false;
 
-    const topo = el('div'), janela = el('div'), texto = el('div'), barra = el('div'), conta = el('span');
+    const topo = el('div'), janela = el('div'), texto = el('div');
     topo.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 10px;background:#141b3d;color:#fff';
     janela.style.cssText = 'flex:1;min-height:0;overflow:hidden;padding:14px 0;touch-action:none';
     texto.style.cssText = 'height:100%;box-sizing:border-box;padding:0 16px;column-gap:32px;column-fill:auto;line-height:1.6;font-family:Georgia,serif;overflow-wrap:break-word';
-    barra.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:#141b3d;color:#fff;font-size:13px;text-align:center';
     const regua = el('input'), numero = el('b', '', String(nivel));
     Object.assign(regua, { type: 'range', min: 1, max: 14, value: nivel });
     regua.setAttribute('aria-label', 'Tamanho da letra');
@@ -176,73 +220,41 @@
       gravar('dm-tema', tema);
       pintar();
     }));
-    barra.append(botaoLeitor('◀ Anterior', () => virar(-1)), conta, botaoLeitor('Próxima ▶', () => virar(1)));
-    // Para ver figuras e a página como foi impressa
-    if (verOriginal) topo.append(botaoLeitor('📄', verOriginal));
-    topo.lastChild.setAttribute('aria-label', 'Página original');
+    topo.append(botaoLeitor('✓ Voltar', confirmar));
     janela.append(texto);
     area.style.cssText += ';display:flex;flex-direction:column';
-    area.replaceChildren(topo, janela, barra);
+    area.replaceChildren(topo, janela);
 
     const pintar = () => { [janela.style.background, janela.style.color] = TEMAS[tema]; };
-    const salvar = () => { gravar(chave, pagina + '|' + ponto); gravar(chavePag, pagina); };
     function mostrar() {
       texto.style.transform = `translateX(${-telaAtual * janela.clientWidth}px)`;
-      conta.textContent = `Página ${pagina} de ${doc.numPages}, tela ${telaAtual + 1} de ${total}`;
     }
     // Refaz as telas e continua no mesmo trecho
     function medir() {
       const w = janela.clientWidth;
       if (!w) return;
+      texto.style.width = w + 'px';
       texto.style.fontSize = PX[nivel - 1] + 'px';
       texto.style.columnWidth = (w - 32) + 'px';
       total = Math.max(1, Math.round(texto.scrollWidth / w));
       telaAtual = Math.min(total - 1, Math.floor(ponto * total + 0.001));
       mostrar();
     }
-    async function abrirPagina(n, noFim) {
-      const meu = ++pedido;
+    // Mostra a página onde a pessoa parou, como amostra da letra
+    async function abrirAmostra() {
       carregandoPagina = true;
-      pagina = n; telaAtual = 0; total = 1;
       texto.textContent = 'Lendo a página…';
-      mostrar();
-      let lista = [];
-      try {
-        const p = await doc.getPage(n);
-        lista = paragrafos((await p.getTextContent()).items);
-        p.cleanup();
-        // Página escaneada: usa o texto que a leitura em lote já guardou
-        if (!/\p{L}{2}/u.test(lista.join(''))) lista = (await guardado(url, n)) || lista;
-      } catch { lista = ['Não consegui ler esta página. Passe para a próxima ou volte.']; }
-      if (meu !== pedido || !area.isConnected) return;
-      if (!/\p{L}{2}/u.test(lista.join(''))) lista = ['Esta página não tem texto (é imagem). Passe para a próxima, ou toque em 📄 para ver a página original.'];
-      texto.replaceChildren(...lista.map(t => { const x = el('p', '', t); x.style.margin = '0 0 .8em'; return x; }));
-      if (noFim) ponto = 1;
-      medir();
-      ponto = telaAtual / total;
+      const lista = await window.textoDaPagina(doc, url, pagina).catch(() => null)
+        || ['Arraste a régua para escolher o tamanho da letra. Depois toque em ✓ Voltar para continuar lendo o livro.'];
+      if (!area.isConnected) return;
+      texto.replaceChildren(...lista.map(paragrafo));
       carregandoPagina = false;
-      salvar();
-    }
-    function virar(d) {
-      if (carregandoPagina) return;
-      const nova = telaAtual + d;
-      if (nova >= 0 && nova < total) {
-        telaAtual = nova; ponto = nova / total; mostrar(); salvar();
-      } else if (pagina + d >= 1 && pagina + d <= doc.numPages) {
-        ponto = 0; abrirPagina(pagina + d, d < 0);
-      }
+      medir();
     }
     regua.oninput = () => { numero.textContent = regua.value; };
     regua.onchange = () => { nivel = Number(regua.value); gravar('dm-letra', nivel); medir(); };
-    let x = null, y = 0;
-    janela.ontouchstart = e => { x = e.touches.length === 1 ? e.touches[0].clientX : null; y = e.touches[0].clientY; };
-    janela.ontouchend = e => {
-      if (x === null) return;
-      const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) virar(dx < 0 ? 1 : -1);
-    };
     new ResizeObserver(() => { if (!carregandoPagina) medir(); }).observe(janela);
     pintar();
-    abrirPagina(pagina);
+    abrirAmostra();
   }
 })();
