@@ -52,7 +52,7 @@
 
   // Separa os quadros da página pelas faixas brancas (ou pretas) entre eles. Não gasta leitura.
   function quadros(tela, direcao) {
-    const W = 400, H = Math.round(tela.height * W / tela.width);
+    const W = 800, H = Math.round(tela.height * W / tela.width);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const g = c.getContext('2d');
@@ -66,7 +66,7 @@
           const p = (emLinha ? i * W + j : j * W + i) * 4;
           if (eFaixa(d[p], d[p + 1], d[p + 2])) n++;
         }
-        return n >= (ate - de) * 0.96;
+        return n >= (ate - de) * 0.94;
       };
       const folhas = [];
       const cortar = (r, fundo) => {
@@ -89,7 +89,7 @@
       cortar({ x: 0, y: 0, w: W, h: H }, 0);
       return folhas;
     };
-    let lista = separar((r, g, b) => r > 228 && g > 228 && b > 228);
+    let lista = separar((r, g, b) => r > 205 && g > 205 && b > 205);
     if (lista.length < 2) lista = separar((r, g, b) => r < 28 && g < 28 && b < 28);
     const k = tela.width / W;
     return lista.map(q => ({ x: q.x * k, y: q.y * k, w: q.w * k, h: q.h * k }));
