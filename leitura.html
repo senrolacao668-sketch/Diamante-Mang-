@@ -37,7 +37,7 @@ $('s').style.whiteSpace='pre-line';$('s').textContent=linhas.join('\n');
 const m=JSON.stringify(d.paginas);if(m===marca)return;marca=m;
 $('r').replaceChildren(...d.paginas.map(p=>{const c=el('div','','c');c.append(el('b','Página '+p.n));p.baloes.forEach(b=>c.append(el('small',b.quem+' · '+b.tipo+({m:' · homem',f:' · mulher'}[b.genero]||'')),el('div',b.texto)));if(!p.baloes.length)c.append(el('div','(sem balões)'));return c}))}
 ver().catch(()=>{});setInterval(()=>ver().catch(()=>{}),6000);
-</script><button id="vg" style="width:100%">📋 Ver o que está guardado</button><div id="g"></div>
+</script><a href="/posicoes" style="display:block;text-align:center;padding:12px">📍 Posições das páginas antigas</a><button id="vg" style="width:100%">📋 Ver o que está guardado</button><div id="g"></div>
 <script>
 // Abre no leitor do próprio site, por cima desta tela
 async function abrirNoSite(x, botao) {

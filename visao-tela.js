@@ -146,15 +146,36 @@
     // Play quadro a quadro: um quadro por vez, acompanhando a voz
     const cena = el('div');
     cena.style.cssText = 'position:absolute;inset:0;z-index:1;display:none;background:#000;color:#fff';
-    cena.onclick = () => Narracao.passo(1);
+    let controles = false, sumir, proxima = () => {};
+    // Nos quadros os botões somem; tocar embaixo mostra por 6 segundos
+    const barras = () => { paginas.style.display = barra.style.display = verBalao && !controles ? 'none' : 'flex'; };
+    cena.onclick = e => {
+      const c = cena.getBoundingClientRect();
+      if (e.clientY > c.bottom - c.height * 0.18) {
+        controles = !controles; clearTimeout(sumir);
+        if (controles) sumir = setTimeout(() => { controles = false; barras(); }, 6000);
+        return barras();
+      }
+      if (!folhaAtual?.falas) return;
+      if (folhaAtual.falas.length) Narracao.passo(1); else proxima();
+    };
     palco.append(cena);
     let bal;
     function mostrarBalao() {
       cena.style.display = verBalao ? 'block' : 'none';
-      if (!verBalao) return;
-      const falas = folhaAtual?.falas || [], k = falas.findIndex(f => f.style.background);
-      if (k < 0) return cena.replaceChildren(el('p', '', 'Aguardando a fala…'));
-      const { tela, baloes } = folhaAtual, b = baloes[k];
+      barras();
+      if (!verBalao || !folhaAtual) return; // enquanto a página carrega, fica o quadro anterior
+      const { tela, falas, baloes } = folhaAtual;
+      if (!falas?.length) {
+        const inteira = document.createElement('canvas');
+        inteira.width = tela.width; inteira.height = tela.height;
+        inteira.getContext('2d').drawImage(tela, 0, 0);
+        inteira.style.cssText = 'width:100%;height:100%;object-fit:contain';
+        const aviso = el('small', '', falas ? 'Sem falas. Toque na imagem para seguir.' : 'Preparando a voz…');
+        aviso.style.cssText = 'position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.7)';
+        return cena.replaceChildren(inteira, aviso);
+      }
+      const k = Math.max(0, falas.findIndex(f => f.style.background)), b = baloes[k];
       folhaAtual.quadros ||= quadros(tela);
       const r = b.caixa ? quadroDo(tela, folhaAtual.quadros, b.caixa) : { x: 0, y: 0, w: tela.width, h: tela.height };
       const figura = document.createElement('canvas');
@@ -224,6 +245,7 @@
       const meu = ++pedido, forcar = deNovo; deNovo = false;
       Narracao.parar(); play.textContent = '▶';
       folhaAtual = null; mostrarBalao();
+      proxima = () => ir(n + 1);
       pagina = n; numero.textContent = `${n}/${doc.numPages}`; localStorage.setItem(chave + '-pag', n);
       texto.textContent = 'Lendo os balões... pode levar um pouco.';
       try {
@@ -237,6 +259,7 @@
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
         passo?.('Preparando os narradores…');
+        if (verBalao) { folhaAtual = { tela }; pronto(); mostrarBalao(); }
         const imagem = tela.toDataURL('image/jpeg', 0.75);
         const pedir = posicao => fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ pagina: n, direcao, deNovo: forcar && !posicao, posicao: posicao || verPosicao, posicaoSeNova: verBalao, imagem }) });
@@ -253,6 +276,7 @@
         // Vendo posições não toca a voz nem vira a página sozinho (não gasta leitura sem querer)
         if (verPosicao) { pronto(); return desenhar(tela, d.baloes); }
         if (!d.baloes.length) pronto();
+        if (!d.baloes.length) { folhaAtual = { tela, baloes: [], falas: [] }; mostrarBalao(); }
         if (!d.baloes.length) return texto.textContent = 'Nenhum balão nesta página. Toque em Pág. ▶.';
         const falas = [];
         texto.replaceChildren(...d.baloes.map((b, k) => {
@@ -266,6 +290,7 @@
         folhaAtual = { tela, baloes: d.baloes, falas };
         Narracao.abrir(falas, chave, on => play.textContent = on ? '⏸' : '▶',
           { inicio: 0, fim: () => ir(pagina + 1), antes: () => ir(pagina - 1), tocou: () => pronto() });
+        mostrarBalao();
       } catch (e) {
         if (meu !== pedido) return;
         pronto();

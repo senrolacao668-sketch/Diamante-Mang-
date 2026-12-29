@@ -351,4 +351,8 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
     const p = arquivo && Number.isInteger(n) && await visao.findOne({ _id: chave(arquivo, n, 'ltr') });
     return { baloes: p?.baloes || [] };
   }));
+
+  // Botão que relê só a posição das páginas antigas (/posicoes)
+  require('./posicoes')(app, db, { soAdmin, baixar, abrirPdf, examinar, paginaPdf, hoje, chaves, espera, CASA_MODELO, RENDER_EXTERNAL_URL,
+    ocupado: () => rodando, ocupar: v => { rodando = v; if (v) parar = false; }, parou: () => parar });
 };
