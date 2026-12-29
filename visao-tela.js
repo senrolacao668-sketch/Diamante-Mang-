@@ -1,34 +1,24 @@
-// Botão "Narrar balões": só aparece com o PDF aberto no leitor
+// Leitor da casa: tocar em "Ler" abre o PDF aqui. O Drive só entrega o arquivo, por baixo do pano
 (() => {
   let atual = null;
   const abrirOriginal = abrirConteudo, previaOriginal = previa;
   window.abrirConteudo = (item, filho, voltar) => { atual = { item, filho, voltar }; return abrirOriginal(item, filho, voltar); };
-  window.previa = (area, arquivo) => {
-    previaOriginal(area, arquivo);
-    const quadro = area.firstChild, ctx = atual;
-    fetch('/api/visao').then(r => r.json()).then(v => {
-      if (!v.pode || !quadro.isConnected) return;
-      area.style.cssText += ';display:flex;flex-direction:column';
-      quadro.style.flex = '1'; quadro.style.minHeight = '0';
-      const b = botaoLeitor('🎧 Narrar balões', () => narrar(ctx, v.admin));
-      b.style.cssText += ';margin:8px 12px';
-      area.append(b);
-      const z = botaoLeitor('🔍 Ler com zoom nítido', () => lerNitido(ctx));
-      z.style.cssText += ';margin:0 12px 8px';
-      area.append(z);
-      const cheia = botaoCheia();
-      if (cheia && v.admin && ehQuadrinho(ctx.item)) cheia.onclick = () => {
-        narrar(ctx, true, null, true);
-        leitorEl.requestFullscreen?.()?.catch?.(() => {});
-      };
-    }).catch(() => {});
+  window.previa = (area, arquivo) => { lerNitido(atual, area, arquivo); };
+
+  const redondo = (texto, rotulo, acao) => {
+    const b = botaoLeitor(texto, acao);
+    b.setAttribute('aria-label', rotulo);
+    b.style.cssText += ';width:46px;height:46px;padding:0;font-size:22px;flex:none';
+    return b;
   };
 
-  // Leitor próprio: redesenha a página no tamanho do zoom. O leitor do Drive não permite isso.
-  async function lerNitido({ item, filho, voltar }) {
-    const area = moldura(filho ? filho.nome : item.titulo, () => abrirConteudo(item, filho, voltar));
-    carregando(area, 'Abrindo o gibi…');
+  // Redesenha a página no tamanho do zoom, por isso o texto não embaça
+  async function lerNitido(ctx, area, arquivo) {
+    const { item, filho } = ctx;
+    area.textContent = 'Abrindo...';
+    area.style.cssText += ';display:flex;flex-direction:column;align-items:center;justify-content:center;background:#060a2a';
     const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
+    const url = `/api/pdf/${item.id}${q}`;
     // Mesma página guardada pela narração: dá para alternar entre ler e narrar sem se perder
     const chave = `dm-baloes-${item.id}-${filho?.item || ''}-pag`;
     let doc;
@@ -36,23 +26,31 @@
       const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
       await script(BASE + 'pdf.min.js');
       pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.js';
-      doc = await pdfjsLib.getDocument({ url: `/api/pdf/${item.id}${q}`, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
-    } catch {
-      if (area.isConnected) area.textContent = 'Não consegui abrir este PDF.';
+      doc = await pdfjsLib.getDocument({ url, isEvalSupported: false, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+    } catch (e) {
+      if (!area.isConnected) return;
+      // Arquivo que não é PDF continua abrindo como antes
+      if (e.status === 415) { area.style.display = 'block'; return previaOriginal(area, arquivo); }
+      area.replaceChildren(el('p', '', 'Não consegui abrir. Verifique a internet.'),
+        botaoLeitor('Tentar de novo', () => lerNitido(ctx, area, arquivo)));
       return;
     }
-    if (!area.isConnected) return;
-    const vista = el('div'), barra = el('div'), numero = el('b');
-    vista.style.cssText = 'flex:1;min-height:0;overflow:auto;background:#000;touch-action:pan-x pan-y';
-    barra.style.cssText = 'display:flex;justify-content:space-around;align-items:center;gap:6px;padding:8px;background:#141b3d';
-    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = 1, pedido = 0, tarefa = null, folha = null, pinca = null;
+    if (!area.isConnected) return doc.destroy();
+    const vista = el('div'), trilho = el('div'), luz = el('div'), barra = el('div'), numero = el('b');
+    vista.style.cssText = 'position:relative;display:flex;flex:1;align-self:stretch;min-height:0;overflow:auto;touch-action:pan-x pan-y';
+    trilho.style.cssText = 'align-self:stretch;flex:none;height:3px;background:#1d2858';
+    luz.style.cssText = 'height:100%;background:linear-gradient(90deg,#7b2ff7,#00c2ff);transition:width .25s';
+    trilho.append(luz);
+    barra.style.cssText = 'align-self:stretch;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#141b3d';
+    numero.style.cssText = 'min-width:64px;text-align:center';
+    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = 1, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
     const largura = () => { if (folha) folha.style.width = vista.clientWidth * zoom + 'px'; };
     // Muda o zoom mantendo parado o ponto (x, y) que está sob os dedos
     function aproximar(novo, x = vista.clientWidth / 2, y = vista.clientHeight / 2) {
-      novo = Math.max(1, Math.min(4, novo));
-      const px = (vista.scrollLeft + x) / zoom, py = (vista.scrollTop + y) / zoom;
-      zoom = novo; largura();
-      vista.scrollLeft = px * zoom - x; vista.scrollTop = py * zoom - y;
+      if (!folha) return;
+      const px = (vista.scrollLeft + x - folha.offsetLeft) / zoom, py = (vista.scrollTop + y - folha.offsetTop) / zoom;
+      zoom = Math.max(1, Math.min(4, novo)); largura();
+      vista.scrollLeft = px * zoom + folha.offsetLeft - x; vista.scrollTop = py * zoom + folha.offsetTop - y;
     }
     async function desenhar() {
       const meu = ++pedido;
@@ -60,7 +58,7 @@
       try {
         const p = await doc.getPage(pagina), v1 = p.getViewport({ scale: 1 });
         if (meu !== pedido || !area.isConnected) return;
-        // Pontos da tela no zoom atual, até 9 milhões para não estourar a memória do celular
+        // Até 9 milhões de pontos, para não estourar a memória do celular
         const pontos = Math.min(vista.clientWidth * zoom * (window.devicePixelRatio || 1), Math.sqrt(9e6 * v1.width / v1.height));
         const vp = p.getViewport({ scale: pontos / v1.width });
         const nova = document.createElement('canvas');
@@ -68,33 +66,45 @@
         tarefa = p.render({ canvasContext: nova.getContext('2d'), viewport: vp });
         await tarefa.promise;
         if (meu !== pedido || !area.isConnected) return;
-        // Só troca quando a nítida está pronta; até lá a anterior fica na tela
+        // Só troca quando a nítida está pronta
         const x = vista.scrollLeft, y = vista.scrollTop;
-        nova.style.display = 'block';
+        nova.style.cssText = 'display:block;flex:none;margin:auto';
         folha = nova; largura(); vista.replaceChildren(nova);
         vista.scrollLeft = x; vista.scrollTop = y;
       } catch {
-        if (meu === pedido && !folha) vista.textContent = 'Não consegui desenhar esta página. Toque em Pág. ▶.';
+        if (meu === pedido && !folha) vista.textContent = 'Não consegui desenhar esta página. Toque em ›.';
       }
     }
     function ir(n) {
       if (n < 1 || n > doc.numPages) return;
       pagina = n; zoom = 1; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
-      numero.textContent = `${n}/${doc.numPages}`; localStorage.setItem(chave, n);
+      numero.textContent = `${n} / ${doc.numPages}`; luz.style.width = n / doc.numPages * 100 + '%';
+      localStorage.setItem(chave, n);
       desenhar();
     }
     const dedos = e => {
       const [a, b] = e.touches, c = vista.getBoundingClientRect();
       return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - c.left, y: (a.clientY + b.clientY) / 2 - c.top };
     };
-    vista.addEventListener('touchstart', e => { if (e.touches.length === 2) pinca = { d: dedos(e).d, zoom }; });
+    vista.addEventListener('touchstart', e => {
+      toque = e.touches.length === 1 && zoom === 1 ? e.touches[0] : null;
+      if (e.touches.length === 2) pinca = { d: dedos(e).d, zoom };
+    });
     vista.addEventListener('touchmove', e => {
       if (!pinca || e.touches.length !== 2) return;
       e.preventDefault();
       const t = dedos(e);
       aproximar(pinca.zoom * t.d / pinca.d, t.x, t.y);
     }, { passive: false });
-    const soltar = e => { if (pinca && e.touches.length < 2) { pinca = null; desenhar(); } };
+    const soltar = e => {
+      if (pinca && e.touches.length < 2) { pinca = null; desenhar(); }
+      else if (toque && e.type === 'touchend') {
+        // Arrastar para o lado vira a página
+        const dx = e.changedTouches[0].clientX - toque.clientX, dy = e.changedTouches[0].clientY - toque.clientY;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) ir(pagina + (dx < 0 ? 1 : -1));
+      }
+      toque = null;
+    };
     vista.addEventListener('touchend', soltar);
     vista.addEventListener('touchcancel', soltar);
     // Dois toques: aproxima ou volta
@@ -102,11 +112,23 @@
       const c = vista.getBoundingClientRect();
       aproximar(zoom > 1 ? 1 : 2.5, e.clientX - c.left, e.clientY - c.top); desenhar();
     };
-    barra.append(botaoLeitor('◀ Pág.', () => ir(pagina - 1)), botaoLeitor('➖', () => { aproximar(zoom / 1.4); desenhar(); }), numero,
-      botaoLeitor('➕', () => { aproximar(zoom * 1.4); desenhar(); }), botaoLeitor('Pág. ▶', () => ir(pagina + 1)));
-    area.style.cssText += ';display:flex;flex-direction:column';
-    area.replaceChildren(vista, barra);
+    barra.append(redondo('‹', 'Página anterior', () => ir(pagina - 1)), redondo('−', 'Diminuir', () => { aproximar(zoom / 1.4); desenhar(); }),
+      numero, redondo('+', 'Aumentar', () => { aproximar(zoom * 1.4); desenhar(); }), redondo('›', 'Próxima página', () => ir(pagina + 1)));
+    area.style.justifyContent = 'flex-start';
+    area.replaceChildren(vista, trilho, barra);
     ir(pagina);
+    // A narração que já existia continua, agora dentro do leitor
+    fetch('/api/visao').then(r => r.json()).then(v => {
+      if (!v.pode || !vista.isConnected) return;
+      const b = botaoLeitor('🎧 Narrar balões', () => narrar(ctx, v.admin));
+      b.style.cssText += ';align-self:stretch;flex:none;margin:8px 12px';
+      area.insertBefore(b, trilho);
+      const cheia = botaoCheia();
+      if (cheia && v.admin && ehQuadrinho(item)) cheia.onclick = () => {
+        narrar(ctx, true, null, true);
+        leitorEl.requestFullscreen?.()?.catch?.(() => {});
+      };
+    }).catch(() => {});
   }
 
   const ehQuadrinho = item => /hq|mang|gibi/i.test(item?.categoria || '');
