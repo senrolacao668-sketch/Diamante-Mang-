@@ -41,9 +41,10 @@ module.exports = (app, db, { soLiberado, ehAdmin, alvo }) => {
       return res.status(400).json({ erro: 'Página inválida.' });
     const _id = `${arquivo}:${pagina}:${direcao}:v1:${CASA_MODELO}`;
     const guardado = await cache.findOne({ _id }), refaz = deNovo && ehAdmin(req);
+    const temPosicao = !!guardado?.posicao || !!guardado?.baloes?.some(b => b.caixa); // vale também a caixa do lote
     // Posição dos balões: só o administrador pede. Página que já tem posição não perde ao reler.
-    const posicao = ehAdmin(req) && (req.body?.posicao === true || !!guardado?.posicao || (!guardado && req.body?.posicaoSeNova === true));
-    if (guardado && !refaz && !(posicao && !guardado.posicao)) return res.json({ baloes: guardado.baloes });
+    const posicao = ehAdmin(req) && (req.body?.posicao === true || temPosicao || (!guardado && req.body?.posicaoSeNova === true));
+    if (guardado && !refaz && !(posicao && !temPosicao)) return res.json({ baloes: guardado.baloes });
     try {
       const vaga = _id + (posicao ? ':pos' : '');
       let p = andando.get(vaga);

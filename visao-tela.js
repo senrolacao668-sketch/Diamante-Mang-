@@ -42,37 +42,57 @@
     } catch { if (area.isConnected) area.textContent = 'Sem conexão. Tente de novo.'; }
   };
 
-  // Acha o balão branco inteiro em volta da caixa da IA (sem gastar leitura)
-  function recorte(tela, [y1, x1, y2, x2]) {
-    const W = tela.width, H = tela.height;
-    const c = { x: x1 * W / 1000, y: y1 * H / 1000, r: x2 * W / 1000, b: y2 * H / 1000 };
-    const folga = (fx, fy) => {
-      const x = Math.max(0, Math.floor(c.x - fx)), y = Math.max(0, Math.floor(c.y - fy));
-      return { x, y, w: Math.max(1, Math.min(W, Math.ceil(c.r + fx)) - x), h: Math.max(1, Math.min(H, Math.ceil(c.b + fy)) - y) };
+  // Separa os quadros da página pelas faixas brancas (ou pretas) entre eles. Não gasta leitura.
+  function quadros(tela) {
+    const W = 400, H = Math.round(tela.height * W / tela.width);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.drawImage(tela, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data;
+    const separar = eFaixa => {
+      const lisa = (r, emLinha, i) => {
+        const de = emLinha ? r.x : r.y, ate = emLinha ? r.x + r.w : r.y + r.h;
+        let n = 0;
+        for (let j = de; j < ate; j++) {
+          const p = (emLinha ? i * W + j : j * W + i) * 4;
+          if (eFaixa(d[p], d[p + 1], d[p + 2])) n++;
+        }
+        return n >= (ate - de) * 0.96;
+      };
+      const folhas = [];
+      const cortar = (r, fundo) => {
+        for (const emLinha of [true, false]) {
+          const de = emLinha ? r.y : r.x, fim = de + (emLinha ? r.h : r.w), partes = [];
+          let ini = null, vazias = 0;
+          for (let i = de; i <= fim; i++) {
+            const vazia = i === fim || lisa(r, emLinha, i);
+            if (!vazia) { if (ini === null) ini = i; vazias = 0; }
+            else if (ini !== null && (++vazias >= 2 || i === fim)) { partes.push([ini, i - vazias + (i === fim ? 0 : 1)]); ini = null; vazias = 0; }
+          }
+          const boas = partes.filter(([a, b]) => b - a > W * 0.1);
+          const novas = boas.map(([a, b]) => emLinha ? { x: r.x, y: a, w: r.w, h: b - a } : { x: a, y: r.y, w: b - a, h: r.h });
+          if (fundo < 6 && (novas.length > 1 || (novas.length === 1 && boas[0][1] - boas[0][0] < fim - de - 2)))
+            return novas.forEach(q => cortar(q, fundo + 1));
+        }
+        folhas.push(r);
+      };
+      cortar({ x: 0, y: 0, w: W, h: H }, 0);
+      return folhas;
     };
-    const j = folga(Math.max((c.r - c.x) * 0.5, W * 0.05), Math.max((c.b - c.y) * 0.9, H * 0.035));
-    const d = tela.getContext('2d').getImageData(j.x, j.y, j.w, j.h).data, visto = new Uint8Array(j.w * j.h);
-    const claro = p => d[p * 4] > 225 && d[p * 4 + 1] > 225 && d[p * 4 + 2] > 225;
-    let melhor = null;
-    for (let s = 0; s < visto.length; s++) {
-      if (visto[s] || !claro(s)) continue;
-      const m = { n: 0, x: j.w, y: j.h, r: 0, b: 0 }, pilha = [s];
-      visto[s] = 1;
-      while (pilha.length) {
-        const p = pilha.pop(), x = p % j.w, y = (p - x) / j.w;
-        m.x = Math.min(m.x, x); m.r = Math.max(m.r, x); m.y = Math.min(m.y, y); m.b = Math.max(m.b, y);
-        if (x + j.x >= c.x && x + j.x <= c.r && y + j.y >= c.y && y + j.y <= c.b) m.n++;
-        for (const q of [x > 0 && p - 1, x < j.w - 1 && p + 1, y > 0 && p - j.w, y < j.h - 1 && p + j.w])
-          if (q !== false && !visto[q] && claro(q)) { visto[q] = 1; pilha.push(q); }
-      }
-      if (m.n && (!melhor || m.n > melhor.n)) melhor = m;
-    }
-    // Vazou para fora ou achou pouco: usa a caixa com folga
-    const ruim = !melhor || melhor.x === 0 || melhor.y === 0 || melhor.r === j.w - 1 || melhor.b === j.h - 1
-      || (melhor.r - melhor.x) * (melhor.b - melhor.y) < (c.r - c.x) * (c.b - c.y) * 0.6;
-    if (ruim) return folga((c.r - c.x) * 0.25, Math.max((c.b - c.y) * 0.5, H * 0.03));
-    const x = Math.max(0, j.x + melhor.x - 6), y = Math.max(0, j.y + melhor.y - 6);
-    return { x, y, w: Math.min(W, j.x + melhor.r + 7) - x, h: Math.min(H, j.y + melhor.b + 7) - y };
+    let lista = separar((r, g, b) => r > 228 && g > 228 && b > 228);
+    if (lista.length < 2) lista = separar((r, g, b) => r < 28 && g < 28 && b < 28);
+    const k = tela.width / W;
+    return lista.map(q => ({ x: q.x * k, y: q.y * k, w: q.w * k, h: q.h * k }));
+  }
+
+  // O quadro onde está o balão. Sem divisão clara, mostra um pedaço grande em volta dele.
+  function quadroDo(tela, lista, [y1, x1, y2, x2]) {
+    const W = tela.width, H = tela.height, cx = (x1 + x2) * W / 2000, cy = (y1 + y2) * H / 2000;
+    const q = lista.find(q => cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h);
+    if (q && q.w * q.h < W * H * 0.65) return q;
+    const w = W * 0.7, h = Math.min(H, w * 1.3);
+    return { x: Math.max(0, Math.min(W - w, cx - w / 2)), y: Math.max(0, Math.min(H - h, cy - h / 3)), w, h };
   }
 
   async function narrar({ item, filho, voltar }, admin, sair) {
@@ -115,30 +135,29 @@
     paginas.style.cssText += ';flex-wrap:nowrap;gap:4px';
     paginas.querySelectorAll('button').forEach(b => b.style.cssText += ';padding:8px 10px;font-size:13px;min-height:0;min-width:0;white-space:nowrap');
     barra.append(botaoLeitor('⏮', () => Narracao.passo(-1)), play, botaoLeitor('⏭', () => Narracao.passo(1)), vel);
-    // Play de balões: um balão recortado por vez, acompanhando a voz
+    // Play quadro a quadro: um quadro por vez, acompanhando a voz
     const cena = el('div');
-    cena.style.cssText = 'position:absolute;inset:0;z-index:1;display:none;flex-direction:column;gap:10px;padding:10px;background:#000;color:#fff';
+    cena.style.cssText = 'position:absolute;inset:0;z-index:1;display:none;background:#000;color:#fff';
     cena.onclick = () => Narracao.passo(1);
     palco.append(cena);
     let bal;
     function mostrarBalao() {
-      cena.style.display = verBalao ? 'flex' : 'none';
+      cena.style.display = verBalao ? 'block' : 'none';
       if (!verBalao) return;
       const falas = folhaAtual?.falas || [], k = falas.findIndex(f => f.style.background);
       if (k < 0) return cena.replaceChildren(el('p', '', 'Aguardando a fala…'));
       const { tela, baloes } = folhaAtual, b = baloes[k];
+      folhaAtual.quadros ||= quadros(tela);
+      const r = b.caixa ? quadroDo(tela, folhaAtual.quadros, b.caixa) : { x: 0, y: 0, w: tela.width, h: tela.height };
+      const figura = document.createElement('canvas');
+      figura.width = Math.round(r.w); figura.height = Math.round(r.h);
+      figura.getContext('2d').drawImage(tela, r.x, r.y, r.w, r.h, 0, 0, figura.width, figura.height);
+      figura.style.cssText = 'width:100%;height:100%;object-fit:contain';
       const frase = el('div', '', b.texto);
-      frase.style.cssText = 'max-height:35%;overflow:auto;font-size:20px;line-height:1.4;text-align:center';
-      const conta = el('small', '', `Balão ${k + 1} de ${baloes.length}`);
-      let figura;
-      if (b.caixa) {
-        const r = recorte(tela, b.caixa);
-        figura = document.createElement('canvas');
-        figura.width = r.w; figura.height = r.h;
-        figura.getContext('2d').drawImage(tela, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-      } else figura = el('p', '', 'Este balão ainda não tem posição. Feche os balões e toque em ⬚ Posições (gasta 1 leitura).');
-      figura.style.cssText = 'flex:1;min-height:0;width:100%;object-fit:contain';
-      cena.replaceChildren(conta, figura, frase);
+      frase.style.cssText = 'position:absolute;left:0;right:0;bottom:0;max-height:30%;overflow:auto;padding:8px 12px;background:transparent;color:#fff;font-size:18px;font-weight:700;line-height:1.35;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000,0 0 6px #000,0 0 6px #000';
+      const conta = el('small', '', `Fala ${k + 1} de ${baloes.length}` + (b.caixa ? '' : ' (sem posição: página inteira)'));
+      conta.style.cssText = 'position:absolute;left:8px;top:6px;text-shadow:0 0 4px #000';
+      cena.replaceChildren(figura, frase, conta);
     }
     // A narração pinta a fala atual; o balão troca junto
     new MutationObserver(mudancas => { if (mudancas.some(m => m.target !== texto)) mostrarBalao(); })
@@ -147,14 +166,14 @@
     if (admin) {
       const b = botaoLeitor('⬚ Posições', () => {
         verPosicao = !verPosicao;
-        if (verPosicao) { verBalao = false; cena.style.display = 'none'; bal.textContent = '🎈 Balões'; }
+        if (verPosicao) { verBalao = false; cena.style.display = 'none'; bal.textContent = '🎬 Quadros'; }
         b.textContent = verPosicao ? '✖ Fechar posições' : '⬚ Posições';
         texto.style.display = verPosicao ? 'none' : '';
         ir(pagina);
       });
-      bal = botaoLeitor('🎈 Balões', () => {
+      bal = botaoLeitor('🎬 Quadros', () => {
         verBalao = !verBalao;
-        bal.textContent = verBalao ? '✖ Fechar balões' : '🎈 Balões';
+        bal.textContent = verBalao ? '✖ Fechar quadros' : '🎬 Quadros';
         if (verBalao && verPosicao) { verPosicao = false; b.textContent = '⬚ Posições'; texto.style.display = ''; ir(pagina); }
         mostrarBalao();
       });
