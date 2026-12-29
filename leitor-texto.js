@@ -98,13 +98,7 @@
     previaAntes(area, arquivo);
     const ctx = atual;
     if (!ctx || /hq|mang|gibi/i.test(ctx.item.categoria || '')) return; // Modo texto é só para livro
-    fetch('/api/eu').then(r => r.json()).then(eu => {
-      if (!eu.admin || !area.isConnected) return;
-      const b = botaoLeitor('📖 Modo texto', () => modoTexto(ctx));
-      b.style.cssText += ';align-self:stretch;flex:none;margin:8px 12px';
-      // Entra acima da barra do leitor, sem cobrir a página
-      area.insertBefore(b, area.lastChild);
-    }).catch(() => {});
+    // O botão Modo texto fica ao lado do Narrar balões, no visao-tela.js
   };
 
   // Junta as linhas do PDF em parágrafos
@@ -122,6 +116,7 @@
     return lista;
   }
 
+  window.modoTexto = modoTexto;
   async function modoTexto({ item, filho, voltar }) {
     const area = moldura(filho ? filho.nome : item.titulo, () => window.abrirConteudo(item, filho, voltar));
     area.textContent = 'Abrindo o texto…';

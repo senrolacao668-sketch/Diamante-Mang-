@@ -121,8 +121,16 @@
     fetch('/api/visao').then(r => r.json()).then(v => {
       if (!v.pode || !vista.isConnected) return;
       const b = botaoLeitor('🎧 Narrar balões', () => narrar(ctx, v.admin));
-      b.style.cssText += ';align-self:stretch;flex:none;margin:8px 12px';
-      area.insertBefore(b, trilho);
+      b.style.cssText += ';flex:1;margin:0';
+      const linha = el('div');
+      linha.style.cssText = 'align-self:stretch;flex:none;display:flex;gap:8px;margin:8px 12px';
+      linha.append(b);
+      if (v.admin && !ehQuadrinho(item) && window.modoTexto) {
+        const m = botaoLeitor('📖 Modo texto', () => window.modoTexto(ctx));
+        m.style.cssText += ';flex:1;margin:0';
+        linha.append(m);
+      }
+      area.insertBefore(linha, trilho);
       const cheia = botaoCheia();
       if (cheia && v.admin && ehQuadrinho(item)) cheia.onclick = () => {
         narrar(ctx, true, null, true);
