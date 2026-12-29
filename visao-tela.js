@@ -51,7 +51,7 @@
   };
 
   // Separa os quadros da página pelas faixas brancas (ou pretas) entre eles. Não gasta leitura.
-  function quadros(tela) {
+  function quadros(tela, direcao) {
     const W = 400, H = Math.round(tela.height * W / tela.width);
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -80,6 +80,7 @@
           }
           const boas = partes.filter(([a, b]) => b - a > W * 0.1);
           const novas = boas.map(([a, b]) => emLinha ? { x: r.x, y: a, w: r.w, h: b - a } : { x: a, y: r.y, w: b - a, h: r.h });
+          if (!emLinha && direcao === 'rtl') novas.reverse(); // mangá: direita primeiro
           if (fundo < 6 && (novas.length > 1 || (novas.length === 1 && boas[0][1] - boas[0][0] < fim - de - 2)))
             return novas.forEach(q => cortar(q, fundo + 1));
         }
@@ -157,11 +158,13 @@
         return barras();
       }
       if (!folhaAtual?.falas) return;
+      if (mudo) { clearTimeout(mudo.relogio); return mudo.seguir(); }
       if (folhaAtual.falas.length) Narracao.passo(1); else proxima();
     };
     palco.append(cena);
     let bal;
     function mostrarBalao() {
+      if (!verBalao) pararMudos();
       cena.style.display = verBalao ? 'block' : 'none';
       barras();
       if (!verBalao || !folhaAtual) return; // enquanto a página carrega, fica o quadro anterior
@@ -175,19 +178,58 @@
         aviso.style.cssText = 'position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.7)';
         return cena.replaceChildren(inteira, aviso);
       }
+      if (mudo) return; // mostrando quadros sem fala
       const k = Math.max(0, falas.findIndex(f => f.style.background)), b = baloes[k];
-      folhaAtual.quadros ||= quadros(tela);
-      const r = b.caixa ? quadroDo(tela, folhaAtual.quadros, b.caixa) : { x: 0, y: 0, w: tela.width, h: tela.height };
+      const meu = quadroDaFala(k);
+      // Antes desta fala há quadros sem balão? Pausa a voz, mostra e continua
+      const antes = meu ? semFala().filter(q => q.i < meu.i) : [];
+      if (antes.length && play.textContent === '⏸') {
+        Narracao.alternar();
+        return mostrarMudos(antes, () => { if (play.textContent !== '⏸') Narracao.alternar(); mostrarBalao(); });
+      }
+      if (meu) folhaAtual.vistos.add(meu.i);
+      const r = !b.caixa ? { x: 0, y: 0, w: tela.width, h: tela.height } : quadroDo(tela, folhaAtual.quadros, b.caixa);
+      desenharQuadro(r, b.texto, `Fala ${k + 1} de ${baloes.length}` + (b.caixa ? '' : ' (sem posição: página inteira)'));
+    }
+    function desenharQuadro(r, texto, rotulo) {
+      const { tela } = folhaAtual;
       const figura = document.createElement('canvas');
       figura.width = Math.round(r.w); figura.height = Math.round(r.h);
       figura.getContext('2d').drawImage(tela, r.x, r.y, r.w, r.h, 0, 0, figura.width, figura.height);
       figura.style.cssText = 'width:100%;height:100%;object-fit:contain';
-      const frase = el('div', '', b.texto);
+      const frase = el('div', '', texto);
       frase.style.cssText = 'position:absolute;left:0;right:0;bottom:0;max-height:30%;overflow:auto;padding:8px 12px;background:transparent;color:#fff;font-size:18px;font-weight:700;line-height:1.35;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000,0 0 6px #000,0 0 6px #000';
-      const conta = el('small', '', `Fala ${k + 1} de ${baloes.length}` + (b.caixa ? '' : ' (sem posição: página inteira)'));
+      const conta = el('small', '', rotulo);
       conta.style.cssText = 'position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.7)';
       cena.replaceChildren(figura, frase, conta);
     }
+    // Quadro (com o número na ordem de leitura) onde está a fala k
+    function quadroDaFala(k) {
+      const c = folhaAtual.baloes[k]?.caixa;
+      folhaAtual.quadros ||= quadros(folhaAtual.tela, direcao);
+      folhaAtual.vistos ||= new Set();
+      if (!c) return null;
+      const q = quadroDo(folhaAtual.tela, folhaAtual.quadros, c), i = folhaAtual.quadros.indexOf(q);
+      return i < 0 ? null : { i, q };
+    }
+    // Quadros sem nenhum balão, ainda não mostrados. Só quando todas as falas têm posição.
+    function semFala() {
+      const { tela, baloes, quadros: lista, vistos } = folhaAtual;
+      if (lista.length < 2 || !baloes.every(b => b.caixa)) return [];
+      const com = new Set(baloes.map((b, k) => quadroDaFala(k)?.i)), pagina = tela.width * tela.height;
+      return lista.map((q, i) => ({ q, i })).filter(({ q, i }) => !com.has(i) && !vistos.has(i) && q.w * q.h > pagina * 0.04 && q.w * q.h < pagina * 0.65);
+    }
+    let mudo = null;
+    function mostrarMudos(fila, depois) {
+      clearTimeout(mudo?.relogio);
+      const atual = fila.shift();
+      if (!atual) { mudo = null; return depois(); }
+      folhaAtual.vistos.add(atual.i);
+      desenharQuadro(atual.q, '', 'Quadro sem fala');
+      const seguir = () => mostrarMudos(fila, depois);
+      mudo = { seguir, relogio: setTimeout(seguir, 2500) };
+    }
+    const pararMudos = () => { clearTimeout(mudo?.relogio); mudo = null; };
     // A narração pinta a fala atual; o balão troca junto
     new MutationObserver(mudancas => { if (mudancas.some(m => m.target !== texto)) mostrarBalao(); })
       .observe(texto, { subtree: true, attributes: true, attributeFilter: ['style'] });
@@ -244,7 +286,7 @@
       if (!doc || n < 1 || n > doc.numPages) return;
       const meu = ++pedido, forcar = deNovo; deNovo = false;
       Narracao.parar(); play.textContent = '▶';
-      folhaAtual = null; mostrarBalao();
+      pararMudos(); folhaAtual = null; mostrarBalao();
       proxima = () => ir(n + 1);
       pagina = n; numero.textContent = `${n}/${doc.numPages}`; localStorage.setItem(chave + '-pag', n);
       texto.textContent = 'Lendo os balões... pode levar um pouco.';
@@ -289,7 +331,11 @@
         }));
         folhaAtual = { tela, baloes: d.baloes, falas };
         Narracao.abrir(falas, chave, on => play.textContent = on ? '⏸' : '▶',
-          { inicio: 0, fim: () => ir(pagina + 1), antes: () => ir(pagina - 1), tocou: () => pronto() });
+          { inicio: 0, fim: () => {
+            const sobra = verBalao && folhaAtual?.vistos ? semFala() : [];
+            if (sobra.length) return mostrarMudos(sobra, () => ir(pagina + 1));
+            ir(pagina + 1);
+          }, antes: () => ir(pagina - 1), tocou: () => pronto() });
         mostrarBalao();
       } catch (e) {
         if (meu !== pedido) return;

@@ -82,7 +82,7 @@ module.exports = (app, db, d) => {
           } catch (e) {
             if (e.fim) throw e;
             estado.falhas++;
-            await visao.updateOne({ _id: reg._id }, { $inc: { semPos: 1 } }); // depois de 2 falhas, pula
+            await visao.updateOne({ _id: reg._id }, { $inc: { semPos: 1 }, $set: { semPosMotivo: String(e.message).slice(0, 80) } }); // depois de 2 falhas, pula
           }
         }
       } catch (e) {
@@ -130,13 +130,25 @@ module.exports = (app, db, d) => {
   app.post('/api/posicoes', soAdmin, rota(async () => { await ligar(); return {}; }));
   app.post('/api/posicoes-parar', soAdmin, rota(async () => { parar = true; await gravar({ ligado: false }); return {}; }));
   app.get('/api/posicoes', soAdmin, rota(async () => ({ ...estado, ativo, faltam: await visao.countDocuments(filtro()), cota: await usadas(), teto: Number(LEITURA_TETO_DIA) })));
+  const falhadas = () => ({ _id: filtro()._id, 'baloes.0': { $exists: true }, 'baloes.caixa': { $exists: false }, semPos: { $gte: 1 } });
+  app.get('/api/posicoes-falhas', soAdmin, rota(async () => Promise.all((await visao.find(falhadas(), { projection: { semPosMotivo: 1 } }).toArray()).map(async r => {
+    const [arquivo, n] = r._id.split(':');
+    return `${(await jobs.findOne({ _id: arquivo }))?.titulo || 'arquivo'}, página ${n}${r.semPosMotivo ? ': ' + r.semPosMotivo : ''}`;
+  }))));
+  // Devolve as que falharam para a fila e começa de novo
+  app.post('/api/posicoes-refazer', soAdmin, rota(async () => {
+    await visao.updateMany(falhadas(), { $unset: { semPos: '' } });
+    estado.falhas = 0; await gravar({ falhas: 0 }); await ligar(); return {};
+  }));
   app.get('/posicoes', soAdmin, (req, res) => res.send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Posições</title>
 <body style="background:#060b2a;color:#fff;font:18px sans-serif;padding:16px;line-height:1.5"><h2>Posições das páginas antigas</h2><p id="s">Contando…</p><p id="a"></p><p id="c"></p><p id="e" style="color:#ffd54a"></p>
-<button id="b" style="width:100%;padding:18px;font-size:18px;border-radius:30px;border:0;background:#1e78ff;color:#fff">…</button><p>Pode fechar esta tela: o trabalho continua no servidor.</p><p><a href="/leitura" style="color:#9cf">Voltar à Leitura</a></p>
+<button id="b" style="width:100%;padding:18px;font-size:18px;border-radius:30px;border:0;background:#1e78ff;color:#fff">…</button><button id="f" style="width:100%;padding:14px;font-size:16px;border-radius:30px;border:1px solid #1e78ff;background:none;color:#fff;margin-top:10px">Ver as que falharam</button><ul id="l" style="padding-left:18px;font-size:14px"></ul><button id="z" style="width:100%;padding:14px;font-size:16px;border-radius:30px;border:0;background:#e08a00;color:#fff">↻ Tentar de novo as que falharam</button><p>Pode fechar esta tela: o trabalho continua no servidor.</p><p><a href="/leitura" style="color:#9cf">Voltar à Leitura</a></p>
 <script>let r=false;const $=i=>document.getElementById(i);
 async function ver(){try{const d=await(await fetch('/api/posicoes')).json();r=d.ativo;$('s').textContent='Faltam '+d.faltam+' páginas. Feitas: '+d.feitas+'. Falhas: '+d.falhas+'.';$('a').textContent=d.agora?'📖 '+d.agora:'';
 $('c').textContent='Cota de hoje: '+d.cota.map((n,i)=>n===null?'':'Gemini '+(i+1)+': '+n+'/'+d.teto).filter(Boolean).join(', ');$('e').textContent=d.mensagem||'';$('b').textContent=r?'⏸ Parar':'▶ Ler só as posições';}catch{$('e').textContent='Sem resposta do site.';}}
 $('b').onclick=async()=>{await fetch(r?'/api/posicoes-parar':'/api/posicoes',{method:'POST'});ver();};
+$('f').onclick=async()=>{const l=await(await fetch('/api/posicoes-falhas')).json();$('l').replaceChildren(...(l.length?l:['Nenhuma página ficou sem posição.']).map(t=>{const i=document.createElement('li');i.textContent=t;return i;}));};
+$('z').onclick=async()=>{await fetch('/api/posicoes-refazer',{method:'POST'});$('l').textContent='';ver();};
 ver();setInterval(ver,5000);</script>`));
 
   // A tela da Leitura mostra o andamento no lugar do último capítulo
