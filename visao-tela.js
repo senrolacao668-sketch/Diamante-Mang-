@@ -305,6 +305,31 @@
       const conta = el('small', '', rotulo);
       conta.style.cssText = 'position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.7)';
       cena.replaceChildren(figura, frase, conta);
+      clarear(figura, tela, r);
+    }
+    // Nitidez: redesenha só este quadro direto do PDF, no tamanho da tela. Até ficar pronto, vale o recorte.
+    let nitido = null;
+    function clarear(figura, tela, r) {
+      if (!tela.pdf) return;
+      const { pagina: p, escala } = tela.pdf, dpr = window.devicePixelRatio || 1;
+      // No máximo 4x e 4 milhões de pontos, para não estourar a memória do celular
+      const k = Math.min(cena.clientWidth * dpr / r.w, cena.clientHeight * dpr / r.h, 4, Math.sqrt(4e6 / (r.w * r.h)));
+      if (!(k > 1.05)) return; // o recorte já tem pontos suficientes
+      const chave = [r.x, r.y, r.w, r.h, k].join();
+      if (nitido?.tela !== tela || nitido.chave !== chave) {
+        nitido?.tarefa?.cancel();
+        const atual = nitido = { tela, chave, canvas: document.createElement('canvas') };
+        atual.canvas.width = Math.round(r.w * k); atual.canvas.height = Math.round(r.h * k);
+        atual.canvas.style.cssText = figura.style.cssText;
+        const falhou = () => { if (nitido === atual) nitido = null; };
+        try {
+          atual.tarefa = p.render({ canvasContext: atual.canvas.getContext('2d'),
+            viewport: p.getViewport({ scale: escala * k, offsetX: -r.x * k, offsetY: -r.y * k }) });
+          atual.tarefa.promise.then(() => { atual.pronto = true; atual.alvo.replaceWith(atual.canvas); }).catch(falhou);
+        } catch { return falhou(); } // se der errado, fica o recorte de sempre
+      }
+      nitido.alvo = figura;
+      if (nitido.pronto) figura.replaceWith(nitido.canvas);
     }
     // Quadro (com o número na ordem de leitura) onde está a fala k
     function quadroDaFala(k) {
@@ -389,6 +414,7 @@
       if (!doc || n < 1 || n > doc.numPages) return;
       const meu = ++pedido, forcar = deNovo; deNovo = false;
       Narracao.parar(); play.textContent = '▶';
+      folhaAtual?.tela.pdf?.pagina.cleanup(); // solta a memória da página anterior
       pararMudos(); folhaAtual = null; mostrarBalao();
       proxima = () => ir(n + 1);
       pagina = n; numero.textContent = `${n}/${doc.numPages}`; localStorage.setItem(chave + '-pag', n);
@@ -400,6 +426,7 @@
         tela.width = vp.width; tela.height = vp.height;
         await p.render({ canvasContext: tela.getContext('2d'), viewport: vp }).promise;
         p.cleanup();
+        tela.pdf = { pagina: p, escala: vp.scale };
         if (meu !== pedido || !area.isConnected) return;
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
