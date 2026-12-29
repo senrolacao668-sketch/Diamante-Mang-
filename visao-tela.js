@@ -51,50 +51,119 @@
   };
 
   // Separa os quadros da página pelas faixas brancas (ou pretas) entre eles. Não gasta leitura.
-  function quadros(tela, direcao) {
-    const W = 800, H = Math.round(tela.height * W / tela.width);
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.drawImage(tela, 0, 0, W, H);
-    const d = g.getImageData(0, 0, W, H).data;
-    const separar = eFaixa => {
-      const lisa = (r, emLinha, i) => {
-        const de = emLinha ? r.x : r.y, ate = emLinha ? r.x + r.w : r.y + r.h;
-        let n = 0;
-        for (let j = de; j < ate; j++) {
-          const p = (emLinha ? i * W + j : j * W + i) * 4;
-          if (eFaixa(d[p], d[p + 1], d[p + 2])) n++;
-        }
-        return n >= (ate - de) * 0.94;
-      };
-      const folhas = [];
-      const cortar = (r, fundo) => {
-        for (const emLinha of [true, false]) {
-          const de = emLinha ? r.y : r.x, fim = de + (emLinha ? r.h : r.w), partes = [];
-          let ini = null, vazias = 0;
-          for (let i = de; i <= fim; i++) {
-            const vazia = i === fim || lisa(r, emLinha, i);
-            if (!vazia) { if (ini === null) ini = i; vazias = 0; }
-            else if (ini !== null && (++vazias >= 2 || i === fim)) { partes.push([ini, i - vazias + (i === fim ? 0 : 1)]); ini = null; vazias = 0; }
-          }
-          const boas = partes.filter(([a, b]) => b - a > W * 0.1);
-          const novas = boas.map(([a, b]) => emLinha ? { x: r.x, y: a, w: r.w, h: b - a } : { x: a, y: r.y, w: b - a, h: r.h });
-          if (!emLinha && direcao === 'rtl') novas.reverse(); // mangá: direita primeiro
-          if (fundo < 6 && (novas.length > 1 || (novas.length === 1 && boas[0][1] - boas[0][0] < fim - de - 2)))
-            return novas.forEach(q => cortar(q, fundo + 1));
-        }
-        folhas.push(r);
-      };
-      cortar({ x: 0, y: 0, w: W, h: H }, 0);
-      return folhas;
-    };
-    let lista = separar((r, g, b) => r > 205 && g > 205 && b > 205);
-    if (lista.length < 2) lista = separar((r, g, b) => r < 28 && g < 28 && b < 28);
-    const k = tela.width / W;
-    return lista.map(q => ({ x: q.x * k, y: q.y * k, w: q.w * k, h: q.h * k }));
+  function quadros(tela, direcao = 'ltr') {
+    const MAX_LARGURA_ANALISE = 1100;
+    const SENSIBILIDADE = 50;
+    const AREA_MINIMA = 0.006;
+    const contextoOriginal = tela?.getContext?.('2d');
+    if (!contextoOriginal || !tela.width || !tela.height) {
+      return [{ x: 0, y: 0, w: tela?.width || 0, h: tela?.height || 0 }];
+    }
+    const escala = Math.min(1, MAX_LARGURA_ANALISE / tela.width);
+    const largura = Math.max(1, Math.round(tela.width * escala));
+    const altura = Math.max(1, Math.round(tela.height * escala));
+    const analise = document.createElement('canvas');
+    analise.width = largura;
+    analise.height = altura;
+    const contexto = analise.getContext('2d', { willReadFrequently: true });
+    if (!contexto) return [{ x: 0, y: 0, w: tela.width, h: tela.height }];
+    contexto.drawImage(tela, 0, 0, largura, altura);
+    const pixels = contexto.getImageData(0, 0, largura, altura).data;
+    const raiz = { x: 0, y: 0, w: largura, h: altura };
+    const branco = (r, g, b) => r > 214 && g > 214 && b > 214 && Math.max(r, g, b) - Math.min(r, g, b) < 34;
+    const preto = (r, g, b) => r < 42 && g < 42 && b < 42 && Math.max(r, g, b) - Math.min(r, g, b) < 28;
+    function pontuacaoDaLinha(eixo, indice, regiao) {
+      const inicio = eixo === 'horizontal' ? regiao.x : regiao.y;
+      const fim = eixo === 'horizontal' ? regiao.x + regiao.w : regiao.y + regiao.h;
+      const passo = Math.max(1, Math.floor((fim - inicio) / 180));
+      let claros = 0, escuros = 0, total = 0;
+      for (let posicao = inicio; posicao < fim; posicao += passo) {
+        const x = eixo === 'horizontal' ? posicao : indice;
+        const y = eixo === 'horizontal' ? indice : posicao;
+        if (x < 0 || x >= largura || y < 0 || y >= altura) continue;
+        const pixel = (y * largura + x) * 4;
+        const r = pixels[pixel], g = pixels[pixel + 1], b = pixels[pixel + 2];
+        if (branco(r, g, b)) claros++;
+        if (preto(r, g, b)) escuros++;
+        total++;
+      }
+      return total ? Math.max(claros, escuros) / total : 0;
+    }
+    function encontrarEspaco(regiao, eixo) {
+      const inicio = eixo === 'horizontal' ? regiao.y : regiao.x;
+      const fim = eixo === 'horizontal' ? regiao.y + regiao.h : regiao.x + regiao.w;
+      const minimo = Math.max(2, Math.round((SENSIBILIDADE / 100) * 5));
+      const limiar = 0.7 + SENSIBILIDADE / 1000;
+      const espacos = [];
+      let comeco = -1, soma = 0, quantidade = 0;
+      function finalizar(final) {
+        if (comeco < 0) return;
+        if (final - comeco >= minimo) espacos.push({ comeco, final, nota: soma / Math.max(1, quantidade) });
+        comeco = -1; soma = 0; quantidade = 0;
+      }
+      for (let indice = inicio + 3; indice < fim - 3; indice++) {
+        const nota = pontuacaoDaLinha(eixo, indice, regiao);
+        if (nota >= limiar) { if (comeco < 0) comeco = indice; soma += nota; quantidade++; }
+        else finalizar(indice);
+      }
+      finalizar(fim - 3);
+      return espacos.sort((a, b) => (b.nota * (b.final - b.comeco)) - (a.nota * (a.final - a.comeco)))[0] || null;
+    }
+    function removerMargem(regiao) {
+      const resultado = { ...regiao };
+      const limiar = 0.88 + SENSIBILIDADE / 1000;
+      let mudou = true;
+      while (mudou) {
+        mudou = false;
+        if (resultado.h > 20 && pontuacaoDaLinha('horizontal', resultado.y, resultado) >= limiar) { resultado.y += 1; resultado.h -= 1; mudou = true; }
+        if (resultado.h > 20 && pontuacaoDaLinha('horizontal', resultado.y + resultado.h - 1, resultado) >= limiar) { resultado.h -= 1; mudou = true; }
+        if (resultado.w > 20 && pontuacaoDaLinha('vertical', resultado.x, resultado) >= limiar) { resultado.x += 1; resultado.w -= 1; mudou = true; }
+        if (resultado.w > 20 && pontuacaoDaLinha('vertical', resultado.x + resultado.w - 1, resultado) >= limiar) { resultado.w -= 1; mudou = true; }
+      }
+      return resultado;
+    }
+    function dividir(regiao, profundidade = 0) {
+      const atual = removerMargem(regiao);
+      if (profundidade >= 8 || atual.w < 80 || atual.h < 80) return [atual];
+      const horizontal = encontrarEspaco(atual, 'horizontal');
+      const vertical = encontrarEspaco(atual, 'vertical');
+      const candidatos = [
+        horizontal ? { eixo: 'horizontal', espaco: horizontal } : null,
+        vertical ? { eixo: 'vertical', espaco: vertical } : null
+      ].filter(Boolean);
+      if (!candidatos.length) return [atual];
+      candidatos.sort((a, b) => (b.espaco.nota * (b.espaco.final - b.espaco.comeco)) - (a.espaco.nota * (a.espaco.final - a.espaco.comeco)));
+      const escolhido = candidatos[0];
+      const corte = Math.round((escolhido.espaco.comeco + escolhido.espaco.final) / 2);
+      if (escolhido.eixo === 'horizontal') {
+        const cima = { x: atual.x, y: atual.y, w: atual.w, h: corte - atual.y };
+        const baixo = { x: atual.x, y: corte, w: atual.w, h: atual.y + atual.h - corte };
+        if (cima.h < 45 || baixo.h < 45) return [atual];
+        return [...dividir(cima, profundidade + 1), ...dividir(baixo, profundidade + 1)];
+      }
+      const esquerda = { x: atual.x, y: atual.y, w: corte - atual.x, h: atual.h };
+      const direita = { x: corte, y: atual.y, w: atual.x + atual.w - corte, h: atual.h };
+      if (esquerda.w < 45 || direita.w < 45) return [atual];
+      return [...dividir(esquerda, profundidade + 1), ...dividir(direita, profundidade + 1)];
+    }
+    function ordenar(lista) {
+      if (!lista.length) return [];
+      const menores = lista.map(q => q.h);
+      const tolerancia = Math.max(24, Math.min(...menores) * 0.28);
+      const linhas = [];
+      [...lista].sort((a, b) => a.y - b.y || a.x - b.x).forEach(q => {
+        const linha = linhas.find(itens => Math.abs(itens[0].y - q.y) <= tolerancia);
+        if (linha) linha.push(q); else linhas.push([q]);
+      });
+      return linhas.sort((a, b) => Math.min(...a.map(q => q.y)) - Math.min(...b.map(q => q.y)))
+        .flatMap(linha => linha.sort((a, b) => direcao === 'rtl' ? b.x - a.x : a.x - b.x));
+    }
+    const detectados = dividir(raiz);
+    const areaMinima = largura * altura * AREA_MINIMA;
+    const resultado = detectados.filter(q => q.w * q.h >= areaMinima)
+      .map(q => ({ x: Math.round(q.x / escala), y: Math.round(q.y / escala), w: Math.round(q.w / escala), h: Math.round(q.h / escala) }));
+    return ordenar(resultado.length ? resultado : [{ x: 0, y: 0, w: tela.width, h: tela.height }]);
   }
-
   // Segue a moldura clara: parte de volta do balão e pinta o desenho até bater no contorno do quadro
   function porMoldura(tela, [y1, x1, y2, x2]) {
     const W = tela.width, H = tela.height, d = tela.getContext('2d').getImageData(0, 0, W, H).data;
