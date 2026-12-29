@@ -95,10 +95,44 @@
     return lista.map(q => ({ x: q.x * k, y: q.y * k, w: q.w * k, h: q.h * k }));
   }
 
+  // Segue a moldura clara: parte de volta do balão e pinta o desenho até bater no contorno do quadro
+  function porMoldura(tela, [y1, x1, y2, x2]) {
+    const W = tela.width, H = tela.height, d = tela.getContext('2d').getImageData(0, 0, W, H).data;
+    const claro = new Uint8Array(W * H), muro = new Uint8Array(W * H), visto = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) claro[p] = d[p * 4] > 175 && d[p * 4 + 1] > 175 && d[p * 4 + 2] > 175;
+    for (let p = 0; p < W * H; p++) if (claro[p]) for (const q of [p, p - 1, p + 1, p - W, p + W]) if (q >= 0 && q < W * H) muro[q] = 1; // fecha frestas
+    const bx = x1 * W / 1000, by = y1 * H / 1000, br = x2 * W / 1000, bb = y2 * H / 1000, m = Math.max(12, W * 0.025);
+    let melhor = null;
+    for (let y = Math.max(0, by - m | 0); y < Math.min(H, bb + m); y += 4) for (let x = Math.max(0, bx - m | 0); x < Math.min(W, br + m); x += 4) {
+      const s = y * W + x;
+      if (muro[s] || visto[s] || (x > bx && x < br && y > by && y < bb)) continue;
+      const c = { n: 0, perto: 0, x: W, y: H, r: 0, b: 0 }, pilha = [s];
+      visto[s] = 1;
+      while (pilha.length) {
+        const p = pilha.pop(), px = p % W, py = (p - px) / W;
+        c.n++; c.x = Math.min(c.x, px); c.r = Math.max(c.r, px); c.y = Math.min(c.y, py); c.b = Math.max(c.b, py);
+        if (px >= bx - m && px <= br + m && py >= by - m && py <= bb + m) c.perto++;
+        for (const q of [px > 0 ? p - 1 : -1, px < W - 1 ? p + 1 : -1, p - W, p + W])
+          if (q >= 0 && q < W * H && !muro[q] && !visto[q]) { visto[q] = 1; pilha.push(q); }
+      }
+      if (!melhor || c.perto > melhor.perto) melhor = c;
+    }
+    if (!melhor) return null;
+    // O balão faz parte do quadro, mesmo quando passa um pouco da moldura
+    const x = Math.max(0, Math.min(melhor.x, bx) - 4), y = Math.max(0, Math.min(melhor.y, by) - 4);
+    const q = { x, y, w: Math.min(W, Math.max(melhor.r, br) + 5) - x, h: Math.min(H, Math.max(melhor.b, bb) + 5) - y };
+    const area = q.w * q.h / (W * H);
+    return area > 0.03 && area < 0.6 && melhor.n > (melhor.r - melhor.x) * (melhor.b - melhor.y) * 0.4 ? q : null;
+  }
+
   // O quadro onde está o balão. Sem divisão clara, mostra um pedaço grande em volta dele.
   function quadroDo(tela, lista, [y1, x1, y2, x2]) {
     const W = tela.width, H = tela.height, cx = (x1 + x2) * W / 2000, cy = (y1 + y2) * H / 2000;
     const q = lista.find(q => cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h);
+    if (q && q.w * q.h < W * H * 0.4) return q;
+    lista.porBalao ||= {};
+    const m = lista.porBalao[[y1, x1, y2, x2]] ??= porMoldura(tela, [y1, x1, y2, x2]);
+    if (m) return m;
     if (q && q.w * q.h < W * H * 0.65) return q;
     const w = W * 0.7, h = Math.min(H, w * 1.3);
     return { x: Math.max(0, Math.min(W - w, cx - w / 2)), y: Math.max(0, Math.min(H - h, cy - h / 3)), w, h };
