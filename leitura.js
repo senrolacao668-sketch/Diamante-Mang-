@@ -284,7 +284,7 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
     }
     const todos = await jobs.find({}, { projection: { estado: 1, feitas: 1 } }).toArray();
     const guardado = { volumes: todos.filter(j => j.estado === 'pronto').length, paginas: todos.reduce((s, j) => s + (j.feitas || 0), 0) };
-    return { rodando, parando: rodando && parar, lote: l, atual: agora?.titulo || '', job, paginas, guardado };
+    return { rodando, parando: rodando && parar, lote: l, atual: agora?.titulo || '', job: posicoes.painel() || job, paginas: posicoes.painel() ? [] : paginas, guardado };
   }));
   // ---------- Conferência: o que está guardado, arquivo por arquivo (só lê, não apaga nem gasta cota) ----------
   app.get('/api/leitura-guardado', soAdmin, rota(async () => {
@@ -353,6 +353,6 @@ Regras: cada balão ou caixa de texto inteiro é UM item (nunca uma palavra por 
   }));
 
   // Botão que relê só a posição das páginas antigas (/posicoes)
-  require('./posicoes')(app, db, { soAdmin, baixar, abrirPdf, examinar, paginaPdf, hoje, chaves, espera, CASA_MODELO, RENDER_EXTERNAL_URL,
+  const posicoes = require('./posicoes')(app, db, { soAdmin, baixar, abrirPdf, examinar, paginaPdf, hoje, chaves, espera, CASA_MODELO, RENDER_EXTERNAL_URL,
     ocupado: () => rodando, ocupar: v => { rodando = v; if (v) parar = false; }, parou: () => parar });
 };
