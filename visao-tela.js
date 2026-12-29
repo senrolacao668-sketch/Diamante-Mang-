@@ -43,7 +43,9 @@
     trilho.append(luz);
     barra.style.cssText = 'align-self:stretch;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#141b3d';
     numero.style.cssText = 'min-width:64px;text-align:center';
-    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = 1, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
+    const nivelRegua = Math.min(14, Math.max(1, Number(localStorage.getItem('dm-letra')) || 6));
+    const zoomRegua = /livro/i.test(item?.categoria || '') ? Math.max(1, Math.min(4, nivelRegua / 6)) : 1; // régua só em livro
+    let pagina = Math.min(Number(localStorage.getItem(chave)) || 1, doc.numPages), zoom = zoomRegua, pedido = 0, tarefa = null, folha = null, pinca = null, toque = null;
     const largura = () => { if (folha) folha.style.width = vista.clientWidth * zoom + 'px'; };
     // Muda o zoom mantendo parado o ponto (x, y) que está sob os dedos
     function aproximar(novo, x = vista.clientWidth / 2, y = vista.clientHeight / 2) {
@@ -77,7 +79,7 @@
     }
     function ir(n) {
       if (n < 1 || n > doc.numPages) return;
-      pagina = n; zoom = 1; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
+      pagina = n; zoom = zoomRegua; folha = null; vista.replaceChildren(); vista.scrollLeft = vista.scrollTop = 0;
       numero.textContent = `${n} / ${doc.numPages}`; luz.style.width = n / doc.numPages * 100 + '%';
       localStorage.setItem(chave, n);
       desenhar();
