@@ -238,6 +238,17 @@ let baixando = 0; // teto de downloads ao mesmo tempo
 // PDF aos pedaços: o celular pede só a parte da página que vai ler; o Render só repassa
 const MAX_PDF = 200 * 1024 * 1024, fichas = new Map();
 let pdfAbertos = 0;
+// Pedaços já buscados ficam na memória (até 40 MB): reabrir o livro não volta ao Drive
+const pedacos = new Map(), MAX_PEDACOS = 40 * 1024 * 1024, MAX_PEDACO = 2 * 1024 * 1024;
+let pedacosBytes = 0;
+function guardarPedaco(chave, p) {
+  if (pedacos.has(chave)) return;
+  pedacos.set(chave, p); pedacosBytes += p.corpo.length;
+  for (const [k, v] of pedacos) { // sai primeiro o que faz mais tempo que ninguém usa
+    if (pedacosBytes <= MAX_PEDACOS) break;
+    pedacos.delete(k); pedacosBytes -= v.corpo.length;
+  }
+}
 app.get('/api/pdf/:id', soLiberado, async (req, res) => {
   const arquivo = CHAVE && await alvo(req);
   if (!arquivo) return res.sendStatus(404);
@@ -250,17 +261,36 @@ app.get('/api/pdf/:id', soLiberado, async (req, res) => {
   }
   if (f.mimeType !== 'application/pdf') return res.status(415).json({ erro: 'Este arquivo não é PDF.' });
   if (!(Number(f.size) <= MAX_PDF)) return res.status(413).json({ erro: 'PDF grande demais (limite de 200 MB).' });
-  if (pdfAbertos >= 12) return res.status(429).json({ erro: 'Servidor ocupado. Tente em instantes.' });
   const faixa = /^bytes=\d+-\d*$/.test(req.headers.range || '') ? req.headers.range : null;
+  const cabecalho = { 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-transform' };
+  const [, de, ate] = faixa?.match(/(\d+)-(\d*)/) || [];
+  const pequeno = !!ate && ate - de < MAX_PEDACO, chave = `${f.id}:${f.size}:${faixa}`;
+  const salvo = pequeno && pedacos.get(chave);
+  if (salvo && salvo.ate > Date.now()) {
+    pedacos.delete(chave); pedacos.set(chave, salvo);
+    res.status(206).set({ ...cabecalho, 'Content-Length': salvo.corpo.length, 'Content-Range': salvo.faixa });
+    return res.end(salvo.corpo);
+  }
+  if (salvo) { pedacos.delete(chave); pedacosBytes -= salvo.corpo.length; }
+  if (pdfAbertos >= 12) return res.status(429).json({ erro: 'Servidor ocupado. Tente em instantes.' });
   const parar = new AbortController(), prazo = setTimeout(() => parar.abort(), 120000);
   res.on('close', () => parar.abort());
   pdfAbertos++;
   try {
+    // Primeiro pedido do leitor: ele só quer saber o tamanho. Responde sem esperar o Drive
+    if (!faixa) { res.status(200).set({ ...cabecalho, 'Content-Length': f.size }); res.flushHeaders(); }
     const { r, erro } = await baixar(f.id, faixa, parar.signal);
-    if (erro) return res.status(502).json({ erro });
-    res.status(r.status).set({ 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-transform',
-      'Content-Length': r.headers.get('content-length') || (faixa ? undefined : f.size) });
-    if (r.headers.get('content-range')) res.set('Content-Range', r.headers.get('content-range'));
+    if (erro) return res.headersSent ? res.destroy() : res.status(502).json({ erro });
+    const parte = r.headers.get('content-range');
+    if (!res.headersSent) {
+      res.status(r.status).set({ ...cabecalho, 'Content-Length': r.headers.get('content-length') || (faixa ? undefined : f.size) });
+      if (parte) res.set('Content-Range', parte);
+    }
+    if (pequeno && r.status === 206 && parte) {
+      const corpo = Buffer.from(await r.arrayBuffer());
+      guardarPedaco(chave, { corpo, faixa: parte, ate: Date.now() + 36e5 });
+      return res.end(corpo);
+    }
     await pipeline(Readable.fromWeb(r.body), res);
   } catch (e) {
     if (!res.headersSent && !res.destroyed) res.status(502).json({ erro: 'Falha ao ler o PDF.' }); else res.destroy();
