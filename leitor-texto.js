@@ -160,7 +160,8 @@
     barra.append(botaoLeitor('◀ Anterior', () => virar(-1)), conta, botaoLeitor('Próxima ▶', () => virar(1)),
       botaoLeitor('✅ Confirmar', () => {
         gravar('dm-letra', nivel); gravar('dm-tema', tema);
-        window.abrirConteudo(item, filho, voltar);
+        // Volta pra primeira tela já lendo no tamanho confirmado
+        modoTexto({ item, filho, voltar });
       }));
     janela.append(texto);
     area.style.cssText += ';display:flex;flex-direction:column';
