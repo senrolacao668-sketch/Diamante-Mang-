@@ -96,15 +96,14 @@
   window.abrirConteudo = (item, filho, voltar) => { atual = { item, filho, voltar }; return abrirAntes(item, filho, voltar); };
   window.previa = (area, arquivo) => {
     previaAntes(area, arquivo);
-    const quadro = area.firstChild, ctx = atual;
+    const ctx = atual;
     if (!ctx || /hq|mang|gibi/i.test(ctx.item.categoria || '')) return; // Modo texto é só para livro
     fetch('/api/eu').then(r => r.json()).then(eu => {
-      if (!eu.admin || !quadro.isConnected) return;
-      area.style.cssText += ';display:flex;flex-direction:column';
-      quadro.style.flex = '1'; quadro.style.minHeight = '0';
+      if (!eu.admin || !area.isConnected) return;
       const b = botaoLeitor('📖 Modo texto', () => modoTexto(ctx));
-      b.style.cssText += ';margin:8px 12px';
-      area.append(b);
+      b.style.cssText += ';align-self:stretch;flex:none;margin:8px 12px';
+      // Entra acima da barra do leitor, sem cobrir a página
+      area.insertBefore(b, area.lastChild);
     }).catch(() => {});
   };
 
