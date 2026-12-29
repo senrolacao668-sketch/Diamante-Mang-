@@ -97,7 +97,7 @@
   window.previa = (area, arquivo) => {
     previaAntes(area, arquivo);
     const quadro = area.firstChild, ctx = atual;
-    if (!ctx) return;
+    if (!ctx || /hq|mang|gibi/i.test(ctx.item.categoria || '')) return; // Modo texto é só para livro
     fetch('/api/eu').then(r => r.json()).then(eu => {
       if (!eu.admin || !quadro.isConnected) return;
       area.style.cssText += ';display:flex;flex-direction:column';

@@ -13,8 +13,16 @@
       const b = botaoLeitor('🎧 Narrar balões', () => narrar(ctx, v.admin));
       b.style.cssText += ';margin:8px 12px';
       area.append(b);
+      const cheia = botaoCheia();
+      if (cheia && v.admin && ehQuadrinho(ctx.item)) cheia.onclick = () => {
+        narrar(ctx, true, null, true);
+        leitorEl.requestFullscreen?.()?.catch?.(() => {});
+      };
     }).catch(() => {});
   };
+
+  const ehQuadrinho = item => /hq|mang|gibi/i.test(item?.categoria || '');
+  const botaoCheia = () => [...(leitorEl?.querySelectorAll('button') || [])].find(b => b.textContent.includes('Tela Cheia'));
 
   // Troca a voz para o grupo escolhido (Brasil ou Portugal), sem reler a página
   const GRUPOS = { br: { m: ['pt-BR-AntonioNeural', 'en-US-AndrewMultilingualNeural'], f: ['pt-BR-FranciscaNeural', 'pt-BR-ThalitaMultilingualNeural', 'en-US-AvaMultilingualNeural'] },
@@ -95,7 +103,7 @@
     return { x: Math.max(0, Math.min(W - w, cx - w / 2)), y: Math.max(0, Math.min(H - h, cy - h / 3)), w, h };
   }
 
-  async function narrar({ item, filho, voltar }, admin, sair) {
+  async function narrar({ item, filho, voltar }, admin, sair, comQuadros) {
     const area = moldura(filho ? filho.nome : item.titulo, sair || (() => abrirConteudo(item, filho, voltar)));
     carregando(area, 'Abrindo o gibi…');
     const q = filho ? '?' + new URLSearchParams({ item: filho.item, s: filho.s }) : '';
@@ -156,7 +164,7 @@
       const frase = el('div', '', b.texto);
       frase.style.cssText = 'position:absolute;left:0;right:0;bottom:0;max-height:30%;overflow:auto;padding:8px 12px;background:transparent;color:#fff;font-size:18px;font-weight:700;line-height:1.35;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000,0 0 6px #000,0 0 6px #000';
       const conta = el('small', '', `Fala ${k + 1} de ${baloes.length}` + (b.caixa ? '' : ' (sem posição: página inteira)'));
-      conta.style.cssText = 'position:absolute;left:8px;top:6px;text-shadow:0 0 4px #000';
+      conta.style.cssText = 'position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:8px;background:rgba(0,0,0,.7)';
       cena.replaceChildren(figura, frase, conta);
     }
     // A narração pinta a fala atual; o balão troca junto
@@ -176,11 +184,16 @@
         bal.textContent = verBalao ? '✖ Fechar quadros' : '🎬 Quadros';
         if (verBalao && verPosicao) { verPosicao = false; b.textContent = '⬚ Posições'; texto.style.display = ''; ir(pagina); }
         mostrarBalao();
+        // Página já aberta sem posição: busca agora
+        if (verBalao && folhaAtual && !folhaAtual.baloes.some(x => x.caixa)) ir(pagina);
       });
       barra.append(b, bal);
+      if (comQuadros) bal.click();
     }
     area.style.cssText += ';display:flex;flex-direction:column';
     area.replaceChildren(palco, paginas, barra);
+    // Tela Cheia também liga os quadros
+    if (admin) botaoCheia()?.addEventListener('click', () => { if (!verBalao) bal.click(); });
 
     // Prova: desenha um retângulo numerado em cima de cada balão
     function desenhar(tela, baloes) {
@@ -207,7 +220,7 @@
     const pronto = () => { capa.remove(); passo = null; };
 
     async function ir(n) {
-      if (n < 1 || n > doc.numPages) return;
+      if (!doc || n < 1 || n > doc.numPages) return;
       const meu = ++pedido, forcar = deNovo; deNovo = false;
       Narracao.parar(); play.textContent = '▶';
       folhaAtual = null; mostrarBalao();
@@ -224,9 +237,17 @@
         tela.style.cssText = 'display:block;width:100%';
         folha.replaceChildren(tela); folha.scrollTop = 0;
         passo?.('Preparando os narradores…');
-        const r = await fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar, posicao: verPosicao, posicaoSeNova: verBalao, imagem: tela.toDataURL('image/jpeg', 0.75) }) });
-        const d = await r.json();
+        const imagem = tela.toDataURL('image/jpeg', 0.75);
+        const pedir = posicao => fetch(`/api/visao/${item.id}${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pagina: n, direcao, deNovo: forcar && !posicao, posicao: posicao || verPosicao, posicaoSeNova: verBalao, imagem }) });
+        const r = await pedir(false);
+        let d = await r.json();
+        // Nos quadros, página antiga sem posição é relida sozinha. Se falhar, fica o texto que já tinha.
+        if (r.ok && admin && verBalao && !verPosicao && meu === pedido && d.baloes.length && !d.baloes.some(b => b.caixa)) {
+          passo?.('Enquadrando os balões…');
+          texto.textContent = 'Enquadrando os balões...';
+          try { const r2 = await pedir(true); if (r2.ok) d = await r2.json(); } catch {}
+        }
         if (meu !== pedido || !area.isConnected) return;
         if (!r.ok) throw new Error(d.erro);
         // Vendo posições não toca a voz nem vira a página sozinho (não gasta leitura sem querer)
