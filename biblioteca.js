@@ -446,12 +446,66 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     : aba === 'biblioteca' ? '📚 Minha Biblioteca' : '⭐ Mais Populares';
   carregar(false);
 });
+// ===== visual da tela de Configurações =====
+function silhueta(tipo) {
+  const cabelo = tipo === 'm' ? '<path d="M24 4C12 4 12 18 11 27c-1 6-4 8-6 9 7 2 12 0 14-3h10c2 3 7 5 14 3-3-1-5-4-6-9C36 18 36 4 24 4z"/>'
+    : '<path d="M15 14l3-7 5 2 6-5 1 5 6 2-3 5z"/>';
+  return `<svg viewBox="0 0 48 48" aria-hidden="true">${cabelo}<ellipse cx="24" cy="19" rx="9" ry="11"/><path d="M6 48c0-11 8-14 14-15v-5h8v5c6 1 14 4 14 15z"/></svg>`;
+}
+const estiloCfg = document.createElement('style');
+estiloCfg.textContent = `
+.cfg{position:fixed;inset:0;z-index:60;overflow:auto;padding:0 8px 16px;color:#fff;background:radial-gradient(circle at 50% 0,#0b3bd1,#050a3a 45%,#02041c)}
+.cfg>*{display:block;width:100%;max-width:440px;margin:0 auto}
+.cfgTopo{height:auto}
+.cfg>.cfgSair{position:fixed;top:10px;right:10px;z-index:2;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:#e0142f;color:#fff;font-size:22px;font-weight:800;box-shadow:0 0 12px #ff2d55}
+body:has(>.cfg)>a[href="/admin"]{display:none!important}
+.cfgCaixa{position:relative;border:2px solid #1e8cff;border-radius:18px;padding:0 7px 10px;background:#050c38e6;box-shadow:0 0 14px #1e78ff}
+.cfgCaixa h2{display:block;text-align:center;margin:0 20px 10px;padding:8px;font-size:1.35rem;border:2px solid #2f9bff;border-radius:30px;background:#0a1c66;box-shadow:0 0 12px #1e8cff}
+.cfgCaixa p{margin:8px 4px;font-weight:700}
+.cfgVoz{display:flex;align-items:center;gap:6px;margin:6px 0;padding:5px 6px;border:2px solid #1e8cff;border-radius:16px;background:#07104a;box-shadow:0 0 8px #1e8cffaa}
+.cfgVoz.on{border-color:#39ff5a;background:#053a1c;box-shadow:0 0 12px #2bff55}
+.cfgPlay{flex:0 0 40px;height:40px;border-radius:50%;border:2px solid #fff3a0;background:#ffc400;color:#111;box-shadow:0 0 10px #ffb000}
+.cfgRosto{flex:0 0 46px;height:46px}
+.cfgRosto svg{width:100%;height:100%;fill:#010318;stroke:#22b8ff;stroke-width:1.2;filter:drop-shadow(0 0 3px #1ea0ff)}
+.cfgInfo{flex:1;min-width:0;font-style:italic;line-height:1.15}
+.cfgInfo div{font-size:.7rem;font-weight:700;color:#5fdcff}
+.cfgEscolher{flex:0 0 100px;min-height:40px;border-radius:22px;font-size:.82rem;font-weight:700;border:2px solid #b978ff;background:linear-gradient(#7b2ff7,#3a149c);color:#fff;box-shadow:0 0 8px #8a3cff}
+.cfgVoz.on .cfgEscolher{border-color:#9dffa8;background:linear-gradient(#22d63c,#067a1c);box-shadow:0 0 10px #2bff55}
+.cfgGrupos{display:flex;gap:10px}
+.cfgGrupos button{flex:1;min-height:46px;border-radius:30px;font-weight:700;border:2px solid #5fc8ff;background:linear-gradient(#1fa2ff,#1546d8);color:#fff;box-shadow:0 0 10px #1e8cff}
+.cfgGrupos button.on{border-color:#fff}
+.cfgVoltar{width:100%;margin-top:12px;min-height:54px;border-radius:30px;font-size:1.05rem;font-weight:800;border:3px solid #fff0a0;background:linear-gradient(#ffd21a,#ff9d00);color:#111;box-shadow:0 0 16px #ffb000}
+@media(max-width:340px){.cfgRosto{display:none}}
+@media(max-height:820px){
+.cfg{padding-bottom:8px}
+.cfgCaixa{padding-bottom:6px}
+.cfgCaixa h2{margin-bottom:4px;padding:4px;font-size:1.1rem}
+.cfgCaixa p{margin:4px;font-size:.85rem}
+.cfgVoz{margin:4px 0;padding:2px 5px}
+.cfgPlay{flex-basis:34px;height:34px}
+.cfgRosto{flex-basis:36px;height:36px}
+.cfgInfo{font-size:.9rem}
+.cfgInfo div{font-size:.65rem}
+.cfgEscolher{min-height:34px}
+.cfgGrupos button{min-height:38px}
+.cfgVoltar{margin-top:6px;min-height:44px}
+}
+.cfg{display:flex;flex-direction:column}
+.cfg>.cfgTopo,.cfg>.cfgCaixa{flex-shrink:0}
+.cfg>.cfgCaixa{display:flex;flex-direction:column;flex-grow:1;max-height:800px}
+.cfgVoz{flex:1 0 auto;max-height:72px}`;
+document.head.append(estiloCfg);
 let amostra = null;
 function abrirConfig() {
-  const fundo = el('div'); fundo.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,30,.94);z-index:60;overflow:auto;padding:18px';
-  const caixa = el('div'); caixa.style.cssText = 'background:#0a1440;border:2px solid #2b6cff;border-radius:18px;padding:20px;width:100%;max-width:440px;margin:auto;color:#fff';
+  const fundo = el('div', 'cfg');
+  const caixa = el('div', 'cfgCaixa');
+  const topo = el('img', 'cfgTopo'); topo.src = '/img/config-topo.jpg'; topo.alt = 'Diamante Mangá - Histórias com Voz';
+  fundo.append(topo);
   caixa.append(el('h2', '', '⚙️ Configurações'));
   caixa.append(el('p', '', '🎙️ Escolha seu narrador:'));
+  // redesenha a tela sem perder a posição da rolagem
+  const reabrir = () => { const y = fundo.scrollTop; amostra?.pause(); fundo.remove(); abrirConfig();
+    document.querySelector('.cfg').scrollTop = y; };
   const vozes = [
     ['pt-BR-FranciscaNeural', 'Francisca', 'Português do Brasil (BR)'],
     ['pt-BR-AntonioNeural', 'Antonio', 'Português do Brasil (BR)'],
@@ -462,10 +516,10 @@ function abrirConfig() {
     ['en-US-AndrewMultilingualNeural', 'Andrew', 'Multilíngue, fala português'],
   ];
   vozes.forEach(([id, nome, origem]) => {
-    const linha = el('div');
-    linha.style.cssText = 'display:flex;align-items:center;gap:10px;background:#101c55;border-radius:14px;padding:12px;margin:8px 0';
-    const play = el('button', '', '▶');
-    play.style.cssText = 'width:48px;height:48px;border-radius:50%;border:0;background:#f5b301;font-size:20px;color:#111;flex:none';
+    const escolhida = Narracao.vozAtual() === id;
+    const linha = el('div', escolhida ? 'cfgVoz on' : 'cfgVoz');
+        const play = el('button', 'cfgPlay', '▶');
+    play.setAttribute('aria-label', 'Ouvir ' + nome);
     play.onclick = async () => {
       if (play._audio && !play._audio.paused) { play._audio.pause(); play.textContent = '▶'; return; }
       if (play._audio && play._audio.paused && play._audio.currentTime > 0) {
@@ -483,32 +537,32 @@ function abrirConfig() {
         await a.play(); play.textContent = '⏸';
       } catch { avisar('A voz não respondeu, tenta de novo.'); play.textContent = '▶'; }
     };
-    const info = el('div'); info.style.flex = '1';
+    const rosto = el('span', 'cfgRosto');
+    rosto.innerHTML = silhueta(['Antonio', 'Duarte', 'Andrew'].includes(nome) ? 'h' : 'm');
+    const info = el('div', 'cfgInfo');
     info.append(el('strong', '', nome), el('div', '', origem));
-    const escolher = el('button', '', Narracao.vozAtual() === id ? '✅ Escolhida' : 'Escolher');
-    escolher.style.cssText = 'padding:10px 14px;border-radius:12px;border:0;background:#7b2ff7;color:#fff;font-size:15px;flex:none';
+    const escolher = el('button', 'cfgEscolher', escolhida ? '✔ Escolhida' : 'Escolher');
     escolher.onclick = () => { Narracao.definirVoz(id);
       avisar('Voz escolhida: ' + nome + ' — ' + origem);
-      amostra?.pause(); fundo.remove(); abrirConfig(); };
-    linha.append(play, info, escolher);
+      reabrir(); };
+    linha.append(play, rosto, info, escolher);
     caixa.append(linha);
   });
-  caixa.append(el('p', '', '🗣️ Vozes dos personagens (gibi e mangá):'));
-  const grupos = el('div'); grupos.style.cssText = 'display:flex;gap:10px';
+  caixa.append(el('p', '', '💬 Vozes dos personagens (gibi e mangá):'));
+  const grupos = el('div', 'cfgGrupos');
   [['br', 'Brasil'], ['pt', 'Portugal']].forEach(([id, nome]) => {
     const atual = localStorage.getItem('dm-vozes') === 'pt' ? 'pt' : 'br';
-    const op = botaoLeitor((atual === id ? '✅ ' : '') + nome, () => {
-      localStorage.setItem('dm-vozes', id); amostra?.pause(); fundo.remove(); abrirConfig(); });
-    op.style.flex = '1'; grupos.append(op);
+    const op = el('button', atual === id ? 'on' : '', (atual === id ? '✅ ' : '') + nome);
+    op.onclick = () => { localStorage.setItem('dm-vozes', id); reabrir(); };
+    grupos.append(op);
   });
   caixa.append(grupos);
-  const sair = el('button', '', '🚪');
-  sair.title = 'Sair da conta';
-  sair.style.cssText = 'position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;background:#c2183f;color:#fff;font-size:18px;border:0';
-  sair.onclick = async () => { await fetch('/api/sair', { method: 'POST' }); location.href = '/'; };
-  caixa.style.position = 'relative'; caixa.append(sair);
-  const voltar = el('button', '', '⬅ Voltar para a biblioteca');
-  voltar.style.cssText = 'width:100%;margin-top:10px;padding:14px;border-radius:12px;font-size:16px;border:0;background:#f5b301;color:#111';
+  const sair = el('button', 'cfgSair', '✕');
+  sair.title = 'Sair do site'; sair.setAttribute('aria-label', 'Sair do site');
+  sair.onclick = async () => { if (!confirm('Quer mesmo sair do site?')) return;
+    await fetch('/api/sair', { method: 'POST' }); location.href = '/'; };
+  fundo.append(sair);
+  const voltar = el('button', 'cfgVoltar', '⬅ Voltar para a biblioteca');
   voltar.onclick = () => { amostra?.pause(); fundo.remove(); };
   caixa.append(voltar); fundo.append(caixa); document.body.append(fundo);
 }
